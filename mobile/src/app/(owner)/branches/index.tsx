@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  infoCol: { flex: 1, gap: 2 },
+  infoCol: { flex: 1, minWidth: 0, gap: 2 },
   branchName: { ...Typography.section, color: Palette.textPrimary },
   branchAddress: { ...Typography.caption, color: Palette.textSecondary },
   cardActions: {

@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  infoCol: { flex: 1, gap: 2 },
+  infoCol: { flex: 1, minWidth: 0, gap: 2 },
   teacherName: { ...Typography.section, color: Palette.textPrimary },
   teacherMeta: { ...Typography.caption, color: Palette.textSecondary },
   assignSummary: { ...Typography.caption, color: Palette.textSecondary }

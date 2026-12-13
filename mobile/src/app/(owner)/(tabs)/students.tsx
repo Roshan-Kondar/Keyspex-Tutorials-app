@@ -252,6 +252,7 @@ const styles = StyleSheet.create({
   },
   nameWrap: {
     flex: 1,
+    minWidth: 0,
     gap: 2
   },
   studentName: {

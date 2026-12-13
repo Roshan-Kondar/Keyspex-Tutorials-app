@@ -322,7 +322,9 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     flex: 1,
-    minHeight: 40
+    minWidth: 0,
+    minHeight: 40,
+    paddingHorizontal: Spacing.sm
   },
   viewLedgerBtn: {
     flexDirection: 'row',

@@ -79,7 +79,7 @@ export default function BranchDetailScreen() {
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <GlassCard variant="blue">
           <View style={styles.heroRow}>
-            <View>
+            <View style={styles.heroTitleCol}>
               <Text style={styles.heroCode}>{branch.code}</Text>
               <Text style={styles.heroName}>{branch.name}</Text>
             </View>
@@ -89,23 +89,27 @@ export default function BranchDetailScreen() {
             />
           </View>
           <View style={styles.statsGrid}>
-            <View style={styles.statCell}>
-              <Text style={styles.statLabel}>Students</Text>
-              <Text style={styles.statVal}>{branch.stats?.activeStudents ?? 0}</Text>
+            <View style={styles.statsRow}>
+              <View style={styles.statCell}>
+                <Text style={styles.statLabel}>Students</Text>
+                <Text style={styles.statVal}>{branch.stats?.activeStudents ?? 0}</Text>
+              </View>
+              <View style={styles.statCell}>
+                <Text style={styles.statLabel}>Teachers</Text>
+                <Text style={styles.statVal}>{branch.stats?.teachers ?? 0}</Text>
+              </View>
             </View>
-            <View style={styles.statCell}>
-              <Text style={styles.statLabel}>Teachers</Text>
-              <Text style={styles.statVal}>{branch.stats?.teachers ?? 0}</Text>
-            </View>
-            <View style={styles.statCell}>
-              <Text style={styles.statLabel}>Classes</Text>
-              <Text style={styles.statVal}>{branch.stats?.classes ?? 0}</Text>
-            </View>
-            <View style={styles.statCell}>
-              <Text style={styles.statLabel}>Outstanding</Text>
-              <Text style={styles.statVal}>
-                {formatInrFromPaise(branch.stats?.outstandingPaise ?? 0)}
-              </Text>
+            <View style={styles.statsRow}>
+              <View style={styles.statCell}>
+                <Text style={styles.statLabel}>Classes</Text>
+                <Text style={styles.statVal}>{branch.stats?.classes ?? 0}</Text>
+              </View>
+              <View style={styles.statCell}>
+                <Text style={styles.statLabel}>Outstanding</Text>
+                <Text style={styles.statVal}>
+                  {formatInrFromPaise(branch.stats?.outstandingPaise ?? 0)}
+                </Text>
+              </View>
             </View>
           </View>
         </GlassCard>
@@ -150,19 +154,19 @@ const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: Palette.background },
   pad: { flex: 1, backgroundColor: Palette.background, padding: Spacing.lg },
   container: { padding: Spacing.lg, gap: Spacing.lg, paddingBottom: Spacing.xxxl },
-  heroRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  heroRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.sm },
+  heroTitleCol: { flex: 1, minWidth: 0 },
   heroCode: { ...Typography.micro, color: 'rgba(255,255,255,0.8)' },
   heroName: { ...Typography.title, color: Palette.white, marginTop: 2 },
   statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: Spacing.md,
     marginTop: Spacing.lg,
     paddingTop: Spacing.md,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.2)'
   },
-  statCell: { width: '46%' },
+  statsRow: { flexDirection: 'row', gap: Spacing.md },
+  statCell: { flex: 1, minWidth: 0 },
   statLabel: { ...Typography.caption, color: 'rgba(255,255,255,0.8)' },
   statVal: { ...Typography.section, color: Palette.white, marginTop: 2 },
   formCard: { gap: Spacing.md },

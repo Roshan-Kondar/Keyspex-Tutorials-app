@@ -3,6 +3,7 @@ import {
   BarChart3,
   Building2,
   CalendarClock,
+  ChevronRight,
   CreditCard,
   FileSpreadsheet,
   GraduationCap,
@@ -31,7 +32,7 @@ import { getErrorMessage } from '@/lib/apiClient';
 import { credentialStorage } from '@/lib/storage';
 import { ownerApi } from '@/services/ownerApi';
 import { useAuthStore } from '@/store/authStore';
-import { Brand, Palette, Radii, Spacing, Typography } from '@/theme/tokens';
+import { Brand, Palette, Radii, Shadows, Spacing, Typography } from '@/theme/tokens';
 import { formatDateShort, formatInrFromPaise, getDateRangeFromPreset } from '@/utils/format';
 
 export default function OwnerDashboardScreen() {
@@ -103,6 +104,45 @@ export default function OwnerDashboardScreen() {
     }
   ];
 
+  const quickActionRows = [
+    quickActions.slice(0, 2),
+    quickActions.slice(2, 4),
+    quickActions.slice(4, 6)
+  ];
+
+  const renderKpiBody = (
+    icon: React.ReactNode,
+    iconTint: 'blue' | 'orange',
+    value: string,
+    label: string,
+    actionHint?: string
+  ) => (
+    <>
+      <View style={styles.kpiCardTopRow}>
+        <View style={iconTint === 'blue' ? styles.kpiIconBlue : styles.kpiIconOrange}>
+          {icon}
+        </View>
+        {actionHint ? (
+          <View style={styles.kpiActionHint}>
+            <Text style={styles.kpiActionText}>{actionHint}</Text>
+            <ChevronRight size={14} color={Palette.primaryBlue} />
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.kpiTextBlock}>
+        <Text
+          style={styles.kpiValue}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+        >
+          {value}
+        </Text>
+        <Text style={styles.kpiLabel}>{label}</Text>
+      </View>
+    </>
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView
@@ -169,9 +209,14 @@ export default function OwnerDashboardScreen() {
             {/* Glass Hero Card: Financial Summary */}
             <GlassCard variant="blue" style={styles.heroCard}>
               <View style={styles.heroTopRow}>
-                <View>
+                <View style={styles.heroMainCol}>
                   <Text style={styles.heroEyebrow}>FEES COLLECTED ({range.label.toUpperCase()})</Text>
-                  <Text style={styles.heroAmount}>
+                  <Text
+                    style={styles.heroAmount}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                  >
                     {formatInrFromPaise(data.metrics.feesCollectedInPeriodPaise)}
                   </Text>
                 </View>
@@ -183,7 +228,12 @@ export default function OwnerDashboardScreen() {
               <View style={styles.heroMetricsRow}>
                 <View style={styles.heroSubMetric}>
                   <Text style={styles.heroSubLabel}>Outstanding</Text>
-                  <Text style={styles.heroSubVal}>
+                  <Text
+                    style={styles.heroSubVal}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                  >
                     {formatInrFromPaise(data.metrics.outstandingBalancePaise)}
                   </Text>
                 </View>
@@ -192,7 +242,12 @@ export default function OwnerDashboardScreen() {
                   <Text style={styles.heroSubLabel}>Overdue</Text>
                   <View style={styles.overdueRow}>
                     <View style={styles.orangeDot} />
-                    <Text style={styles.heroSubVal}>
+                    <Text
+                      style={styles.heroSubVal}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                    >
                       {formatInrFromPaise(data.metrics.overdueBalancePaise)}
                     </Text>
                   </View>
@@ -202,65 +257,82 @@ export default function OwnerDashboardScreen() {
 
             {/* Operational KPI Grid */}
             <View style={styles.kpiGrid}>
-              <SurfaceCard style={styles.kpiCard}>
-                <View style={styles.kpiIconBlue}>
-                  <Users size={18} color={Palette.primaryBlue} />
-                </View>
-                <Text style={styles.kpiValue}>{data.metrics.totalActiveStudents}</Text>
-                <Text style={styles.kpiLabel}>Active Students</Text>
-              </SurfaceCard>
-
-              <SurfaceCard style={styles.kpiCard}>
-                <View style={styles.kpiIconOrange}>
-                  <GraduationCap size={18} color={Palette.deepOrange} />
-                </View>
-                <Text style={styles.kpiValue}>{data.metrics.totalTeachers}</Text>
-                <Text style={styles.kpiLabel}>Active Teachers</Text>
-              </SurfaceCard>
-
-              <AnimatedPressable
-                onPress={() => router.push('/(owner)/branches')}
-                style={styles.kpiHalf}
-              >
-                <SurfaceCard style={styles.kpiCardInner}>
-                  <View style={styles.kpiIconBlue}>
-                    <Building2 size={18} color={Palette.primaryBlue} />
-                  </View>
-                  <Text style={styles.kpiValue}>{data.metrics.totalActiveBranches}</Text>
-                  <Text style={styles.kpiLabel}>Branches (View)</Text>
+              <View style={styles.kpiRow}>
+                <SurfaceCard style={styles.kpiCard}>
+                  {renderKpiBody(
+                    <Users size={18} color={Palette.primaryBlue} />,
+                    'blue',
+                    String(data.metrics.totalActiveStudents),
+                    'Active Students'
+                  )}
                 </SurfaceCard>
-              </AnimatedPressable>
 
-              <SurfaceCard style={styles.kpiCard}>
-                <View style={styles.kpiIconOrange}>
-                  <CreditCard size={18} color={Palette.deepOrange} />
-                </View>
-                <Text style={styles.kpiValue}>
-                  {formatInrFromPaise(data.metrics.totalExpectedPaise)}
-                </Text>
-                <Text style={styles.kpiLabel}>Total Expected</Text>
-              </SurfaceCard>
+                <SurfaceCard style={styles.kpiCard}>
+                  {renderKpiBody(
+                    <GraduationCap size={18} color={Palette.deepOrange} />,
+                    'orange',
+                    String(data.metrics.totalTeachers),
+                    'Active Teachers'
+                  )}
+                </SurfaceCard>
+              </View>
+
+              <View style={styles.kpiRow}>
+                <AnimatedPressable
+                  onPress={() => router.push('/(owner)/branches')}
+                  style={styles.kpiHalf}
+                  accessibilityRole="button"
+                  accessibilityLabel="View branches"
+                >
+                  <SurfaceCard style={styles.kpiCardInner}>
+                    {renderKpiBody(
+                      <Building2 size={18} color={Palette.primaryBlue} />,
+                      'blue',
+                      String(data.metrics.totalActiveBranches),
+                      'Branches',
+                      'View'
+                    )}
+                  </SurfaceCard>
+                </AnimatedPressable>
+
+                <SurfaceCard style={styles.kpiCard}>
+                  {renderKpiBody(
+                    <CreditCard size={18} color={Palette.deepOrange} />,
+                    'orange',
+                    formatInrFromPaise(data.metrics.totalExpectedPaise),
+                    'Total Expected'
+                  )}
+                </SurfaceCard>
+              </View>
             </View>
 
             {/* Quick Actions */}
             <View style={styles.sectionBlock}>
               <Text style={styles.sectionTitle}>Quick Actions</Text>
               <View style={styles.actionsGrid}>
-                {quickActions.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <AnimatedPressable
-                      key={item.label}
-                      onPress={item.onPress}
-                      style={styles.actionTile}
-                    >
-                      <View style={[styles.actionIconBox, { backgroundColor: item.tint }]}>
-                        <Icon size={20} color={item.color} />
-                      </View>
-                      <Text style={styles.actionLabel}>{item.label}</Text>
-                    </AnimatedPressable>
-                  );
-                })}
+                {quickActionRows.map((row, rowIndex) => (
+                  <View key={rowIndex} style={styles.actionsRow}>
+                    {row.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <AnimatedPressable
+                          key={item.label}
+                          onPress={item.onPress}
+                          style={styles.actionTile}
+                          accessibilityRole="button"
+                          accessibilityLabel={item.label}
+                        >
+                          <View style={[styles.actionIconBox, { backgroundColor: item.tint }]}>
+                            <Icon size={19} color={item.color} />
+                          </View>
+                          <Text style={styles.actionLabel} numberOfLines={2}>
+                            {item.label}
+                          </Text>
+                        </AnimatedPressable>
+                      );
+                    })}
+                  </View>
+                ))}
               </View>
             </View>
 
@@ -383,12 +455,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing.md,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.md
   },
   brandBlock: {
     flex: 1,
+    minWidth: 0,
     gap: 2
   },
   brandLabel: {
@@ -441,6 +515,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-start'
   },
+  heroMainCol: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: Spacing.sm
+  },
   heroEyebrow: {
     ...Typography.micro,
     color: 'rgba(255,255,255,0.82)',
@@ -470,6 +549,7 @@ const styles = StyleSheet.create({
   },
   heroSubMetric: {
     flex: 1,
+    minWidth: 0,
     gap: 2
   },
   heroDivider: {
@@ -498,21 +578,49 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.orange
   },
   kpiGrid: {
+    gap: Spacing.md
+  },
+  kpiRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'stretch',
     gap: Spacing.md
   },
   kpiHalf: {
-    width: '48%'
+    flex: 1,
+    minWidth: 0,
+    borderRadius: Radii.lg
   },
   kpiCard: {
-    width: '48%',
-    gap: 6,
-    padding: Spacing.md
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    justifyContent: 'space-between'
   },
   kpiCardInner: {
-    gap: 6,
-    padding: Spacing.md
+    flexGrow: 1,
+    width: '100%',
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    justifyContent: 'space-between'
+  },
+  kpiCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.xs
+  },
+  kpiActionHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2
+  },
+  kpiActionText: {
+    ...Typography.micro,
+    color: Palette.primaryBlue
+  },
+  kpiTextBlock: {
+    gap: 2
   },
   kpiIconBlue: {
     width: 34,
@@ -556,32 +664,42 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   actionsGrid: {
+    gap: Spacing.md
+  },
+  actionsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm
+    alignItems: 'stretch',
+    gap: Spacing.md
   },
   actionTile: {
-    width: '31.5%',
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: Palette.white,
-    borderRadius: Radii.md,
+    borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Palette.border,
-    padding: Spacing.md,
-    alignItems: 'center',
-    gap: Spacing.sm
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.md,
+    gap: Spacing.sm,
+    ...Shadows.card
   },
   actionIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 38,
+    height: 38,
+    borderRadius: Radii.md,
+    flexShrink: 0,
     alignItems: 'center',
     justifyContent: 'center'
   },
   actionLabel: {
+    flex: 1,
+    minWidth: 0,
     ...Typography.caption,
     color: Palette.textPrimary,
     fontWeight: '600',
-    textAlign: 'center'
+    textAlign: 'left'
   },
   listCard: {
     paddingVertical: Spacing.xs
@@ -599,9 +717,11 @@ const styles = StyleSheet.create({
   },
   listLeft: {
     flex: 1,
+    minWidth: 0,
     gap: 2
   },
   listRight: {
+    flexShrink: 0,
     alignItems: 'flex-end',
     gap: 4
   },

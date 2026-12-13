@@ -89,6 +89,7 @@ const styles = StyleSheet.create({
   content: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: Spacing.sm
   },
   primary: {
@@ -112,7 +113,9 @@ const styles = StyleSheet.create({
     opacity: 0.55
   },
   textBase: {
-    ...Typography.bodyStrong
+    ...Typography.bodyStrong,
+    textAlign: 'center',
+    flexShrink: 1
   },
   textLight: {
     color: Palette.white

@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 import { Motion } from '@/theme/tokens';
 
+const NativeAnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
 interface AnimatedPressableProps extends Omit<PressableProps, 'style'> {
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
@@ -47,7 +49,7 @@ export function AnimatedPressable({
   };
 
   return (
-    <Pressable
+    <NativeAnimatedPressable
       disabled={disabled}
       onPressIn={(e) => {
         animateTo(Motion.pressScale);
@@ -57,9 +59,10 @@ export function AnimatedPressable({
         animateTo(1);
         onPressOut?.(e);
       }}
+      style={[style, { transform: [{ scale }] }]}
       {...rest}
     >
-      <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
-    </Pressable>
+      {children}
+    </NativeAnimatedPressable>
   );
 }

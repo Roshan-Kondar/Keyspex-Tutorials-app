@@ -51,23 +51,27 @@ export default function AnalyticsTabScreen() {
             <GlassCard variant="blue">
               <Text style={styles.heroLabel}>COLLECTION OVERVIEW</Text>
               <View style={styles.totalsGrid}>
-                <View style={styles.totalCell}>
-                  <Text style={styles.cellLabel}>Expected</Text>
-                  <Text style={styles.cellVal}>{formatInrFromPaise(data.totals.expectedPaise)}</Text>
+                <View style={styles.totalsRow}>
+                  <View style={styles.totalCell}>
+                    <Text style={styles.cellLabel}>Expected</Text>
+                    <Text style={styles.cellVal}>{formatInrFromPaise(data.totals.expectedPaise)}</Text>
+                  </View>
+                  <View style={styles.totalCell}>
+                    <Text style={styles.cellLabel}>Collected</Text>
+                    <Text style={styles.cellVal}>{formatInrFromPaise(data.totals.collectedPaise)}</Text>
+                  </View>
                 </View>
-                <View style={styles.totalCell}>
-                  <Text style={styles.cellLabel}>Collected</Text>
-                  <Text style={styles.cellVal}>{formatInrFromPaise(data.totals.collectedPaise)}</Text>
-                </View>
-                <View style={styles.totalCell}>
-                  <Text style={styles.cellLabel}>Outstanding</Text>
-                  <Text style={styles.cellVal}>{formatInrFromPaise(data.totals.outstandingPaise)}</Text>
-                </View>
-                <View style={styles.totalCell}>
-                  <Text style={styles.cellLabel}>Overdue</Text>
-                  <Text style={[styles.cellVal, { color: '#FFE0B8' }]}>
-                    {formatInrFromPaise(data.totals.overduePaise)}
-                  </Text>
+                <View style={styles.totalsRow}>
+                  <View style={styles.totalCell}>
+                    <Text style={styles.cellLabel}>Outstanding</Text>
+                    <Text style={styles.cellVal}>{formatInrFromPaise(data.totals.outstandingPaise)}</Text>
+                  </View>
+                  <View style={styles.totalCell}>
+                    <Text style={styles.cellLabel}>Overdue</Text>
+                    <Text style={[styles.cellVal, { color: '#FFE0B8' }]}>
+                      {formatInrFromPaise(data.totals.overduePaise)}
+                    </Text>
+                  </View>
                 </View>
               </View>
             </GlassCard>
@@ -197,12 +201,15 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md
   },
   totalsGrid: {
+    gap: Spacing.md
+  },
+  totalsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: Spacing.md
   },
   totalCell: {
-    width: '46%'
+    flex: 1,
+    minWidth: 0
   },
   cellLabel: {
     ...Typography.caption,
@@ -234,11 +241,14 @@ const styles = StyleSheet.create({
   branchTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center'
+    alignItems: 'center',
+    gap: Spacing.sm
   },
   branchName: {
     ...Typography.bodyStrong,
-    color: Palette.textPrimary
+    color: Palette.textPrimary,
+    flex: 1,
+    minWidth: 0
   },
   branchMetrics: {
     flexDirection: 'row',
