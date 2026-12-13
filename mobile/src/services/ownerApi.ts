@@ -1,4 +1,4 @@
-import { apiClient, API_BASE_URL } from '@/lib/apiClient';
+import { apiClient, getApiBaseUrl } from '@/lib/apiClient';
 import { credentialStorage } from '@/lib/storage';
 import type {
   AnalyticsOverview,
@@ -224,7 +224,7 @@ export const ownerApi = {
       headers.Authorization = `Bearer ${accessToken}`;
     }
     return {
-      url: `${API_BASE_URL}/students/import/template?format=${format}`,
+      url: `${getApiBaseUrl()}/students/import/template?format=${format}`,
       headers
     };
   },

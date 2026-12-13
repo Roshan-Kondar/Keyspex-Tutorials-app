@@ -16,7 +16,7 @@ import { AppButton } from '@/components/ui/AppButton';
 import { GlassCard, SurfaceCard } from '@/components/ui/GlassCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useBranches, useClasses } from '@/hooks/useOwnerData';
-import { API_BASE_URL, getErrorMessage } from '@/lib/apiClient';
+import { getApiBaseUrl, getErrorMessage } from '@/lib/apiClient';
 import { queryClient } from '@/lib/queryClient';
 import { credentialStorage } from '@/lib/storage';
 import { ownerApi, type ImportJobResult } from '@/services/ownerApi';
@@ -82,7 +82,7 @@ export default function BulkStudentImportScreen() {
     if (!job) return;
     try {
       const { accessToken } = await credentialStorage.getTokens();
-      const url = `${API_BASE_URL}/students/import/${job.jobId}/errors.csv`;
+      const url = `${getApiBaseUrl()}/students/import/${job.jobId}/errors.csv`;
       if (Platform.OS === 'web') {
         Alert.alert('Error CSV Endpoint', `Download from: ${url}`);
         return;

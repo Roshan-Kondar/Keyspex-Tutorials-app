@@ -1,26 +1,47 @@
 import { AxiosError, create as createAxios, type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
+import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import type { ApiErrorResponse, ApiSuccessResponse, LoginResult } from '@/types/api';
 import { useAuthStore } from '@/store/authStore';
+import { normalizeServerApiUrl, resolveApiBaseUrlFromContext } from './resolveApiUrl';
 import { credentialStorage } from './storage';
 
-function resolveDefaultApiUrl(): string {
-  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
-  if (fromEnv && fromEnv.trim().length > 0) {
-    return fromEnv.trim().replace(/\/+$/, '');
-  }
-  const extraUrl = Constants.expoConfig?.extra?.apiUrl;
-  if (typeof extraUrl === 'string' && extraUrl.trim().length > 0) {
-    return extraUrl.trim().replace(/\/+$/, '');
-  }
-  if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:4000/api/v1';
-  }
-  return 'http://localhost:4000/api/v1';
+const DEFAULT_API_BASE_URL = resolveApiBaseUrlFromContext({
+  envUrl: process.env.EXPO_PUBLIC_API_URL,
+  extraUrl:
+    typeof Constants.expoConfig?.extra?.apiUrl === 'string'
+      ? Constants.expoConfig.extra.apiUrl
+      : undefined,
+  hostUri:
+    Constants.expoConfig?.hostUri ??
+    Constants.expoGoConfig?.debuggerHost ??
+    null,
+  linkingUri: Constants.linkingUri ?? null,
+  platformOS: Platform.OS,
+  isDevice: Device.isDevice
+});
+
+let activeApiBaseUrl = DEFAULT_API_BASE_URL;
+
+export function getApiBaseUrl(): string {
+  return activeApiBaseUrl;
 }
 
-export const API_BASE_URL = resolveDefaultApiUrl();
+export function setApiBaseUrl(rawUrl: string): string {
+  const normalized = normalizeServerApiUrl(rawUrl);
+  if (normalized) {
+    activeApiBaseUrl = normalized;
+    apiClient.defaults.baseURL = normalized;
+  }
+  return activeApiBaseUrl;
+}
+
+export function resetApiBaseUrl(): string {
+  activeApiBaseUrl = DEFAULT_API_BASE_URL;
+  apiClient.defaults.baseURL = DEFAULT_API_BASE_URL;
+  return activeApiBaseUrl;
+}
 
 export class ApiClientError extends Error {
   public readonly statusCode: number;
@@ -42,12 +63,39 @@ export class ApiClientError extends Error {
 }
 
 export const apiClient = createAxios({
-  baseURL: API_BASE_URL,
+  baseURL: activeApiBaseUrl,
   timeout: 15000,
   headers: {
     Accept: 'application/json'
   }
 });
+
+export async function checkServerHealth(): Promise<{ ok: boolean; url: string; message: string }> {
+  const baseUrl = getApiBaseUrl();
+  try {
+    const res = await createAxios({ baseURL: baseUrl, timeout: 4500 }).get<{
+      success?: boolean;
+      data?: { status?: string; database?: string };
+    }>('/health');
+    if (res.data?.success) {
+      return {
+        ok: true,
+        url: baseUrl,
+        message: `Connected (${res.data.data?.database ?? 'ok'})`
+      };
+    }
+    return { ok: false, url: baseUrl, message: 'Server responded unexpectedly' };
+  } catch (err) {
+    return {
+      ok: false,
+      url: baseUrl,
+      message:
+        err instanceof Error
+          ? `${err.message} (${baseUrl})`
+          : `Unreachable (${baseUrl})`
+    };
+  }
+}
 
 let inFlightRefresh: Promise<string | null> | null = null;
 
@@ -63,7 +111,7 @@ async function refreshAccessToken(): Promise<string | null> {
         return null;
       }
 
-      const res = await createAxios({ baseURL: API_BASE_URL, timeout: 10000 }).post<
+      const res = await createAxios({ baseURL: getApiBaseUrl(), timeout: 10000 }).post<
         ApiSuccessResponse<LoginResult>
       >('/auth/refresh', { refreshToken });
 
@@ -84,6 +132,7 @@ async function refreshAccessToken(): Promise<string | null> {
 }
 
 apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  config.baseURL = getApiBaseUrl();
   const { accessToken } = await credentialStorage.getTokens();
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`;
@@ -127,10 +176,11 @@ apiClient.interceptors.response.use(
     }
 
     if (!error.response) {
+      const target = getApiBaseUrl();
       throw new ApiClientError(
         0,
         'NETWORK_ERROR',
-        'Unable to reach Keyspex Tutorials server. Check your connection and try again.'
+        `Unable to reach Keyspex Tutorials server at ${target}. Ensure your phone and PC are on the same Wi-Fi and port 4000 is open.`
       );
     }
 

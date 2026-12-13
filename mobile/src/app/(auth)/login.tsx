@@ -16,14 +16,19 @@ import { z } from 'zod';
 import { AppButton } from '@/components/ui/AppButton';
 import { FormField } from '@/components/ui/FormField';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { getErrorMessage } from '@/lib/apiClient';
+import {
+  checkServerHealth,
+  getApiBaseUrl,
+  getErrorMessage,
+  setApiBaseUrl
+} from '@/lib/apiClient';
 import { credentialStorage } from '@/lib/storage';
 import { ownerApi } from '@/services/ownerApi';
 import { useAuthStore } from '@/store/authStore';
 import { Brand, Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 
 const loginSchema = z.object({
-  email: z.email('Enter a valid Owner email address'),
+  email: z.string().trim().pipe(z.email('Enter a valid Owner email address')),
   password: z.string().min(1, 'Password is required')
 });
 
@@ -33,6 +38,9 @@ export default function OwnerLoginScreen() {
   const router = useRouter();
   const setSession = useAuthStore((s) => s.setSession);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [serverUrlInput, setServerUrlInput] = useState(() => getApiBaseUrl());
+  const [healthStatus, setHealthStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testingHealth, setTestingHealth] = useState(false);
 
   const {
     control,
@@ -49,8 +57,24 @@ export default function OwnerLoginScreen() {
     setValue('password', 'OwnerStrongPass!2026', { shouldValidate: true });
   };
 
+  const applyAndTestServer = async () => {
+    const normalized = setApiBaseUrl(serverUrlInput);
+    setServerUrlInput(normalized);
+    setTestingHealth(true);
+    setHealthStatus(null);
+    try {
+      const check = await checkServerHealth();
+      setHealthStatus({ ok: check.ok, text: `${check.url} — ${check.message}` });
+    } finally {
+      setTestingHealth(false);
+    }
+  };
+
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null);
+    if (__DEV__ && serverUrlInput.trim()) {
+      setApiBaseUrl(serverUrlInput);
+    }
     try {
       const result = await ownerApi.login(values.email.trim(), values.password);
       if (result.user.role !== 'OWNER') {
@@ -171,6 +195,35 @@ export default function OwnerLoginScreen() {
                   onPress={fillDevCredentials}
                   style={styles.fillBtn}
                 />
+
+                <View style={styles.devServerBlock}>
+                  <FormField
+                    label="Dev API Server URL (LAN IP for Android Phone)"
+                    value={serverUrlInput}
+                    onChangeText={setServerUrlInput}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    placeholder="http://192.168.x.x:4000/api/v1"
+                  />
+                  <AppButton
+                    label="Apply & Test Server"
+                    variant="secondary"
+                    onPress={() => void applyAndTestServer()}
+                    loading={testingHealth}
+                    style={styles.fillBtn}
+                  />
+                  {healthStatus ? (
+                    <Text
+                      style={[
+                        styles.healthText,
+                        { color: healthStatus.ok ? Palette.success : Palette.error }
+                      ]}
+                    >
+                      {healthStatus.text}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
             ) : null}
           </GlassCard>
@@ -334,6 +387,17 @@ const styles = StyleSheet.create({
   fillBtn: {
     marginTop: Spacing.xs,
     minHeight: 38
+  },
+  devServerBlock: {
+    marginTop: Spacing.sm,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Palette.orangeBorder,
+    gap: Spacing.xs
+  },
+  healthText: {
+    ...Typography.caption,
+    fontWeight: '600'
   },
   footerNote: {
     alignItems: 'center'

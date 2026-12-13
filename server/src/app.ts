@@ -18,6 +18,12 @@ import { subjectRouter } from './modules/subjects/subject.routes.js';
 import { teacherRouter } from './modules/teachers/teacher.routes.js';
 import { timetableRouter } from './modules/timetable/timetable.routes.js';
 
+function isLocalDevOrigin(origin: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/i.test(
+    origin
+  );
+}
+
 export function createApp() {
   const env = getEnv();
   const app = express();
@@ -30,7 +36,11 @@ export function createApp() {
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
+        if (
+          !origin ||
+          allowedOrigins.includes(origin) ||
+          (env.NODE_ENV === 'development' && isLocalDevOrigin(origin))
+        ) {
           callback(null, true);
           return;
         }

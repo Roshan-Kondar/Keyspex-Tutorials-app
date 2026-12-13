@@ -1,4 +1,5 @@
 import argon2 from 'argon2';
+import os from 'node:os';
 import { connectDatabase, disconnectDatabase } from '../config/db.js';
 import { loadEnv } from '../config/env.js';
 import { logger } from '../config/logger.js';
@@ -11,6 +12,24 @@ import { provisionOwnerAccount } from '../modules/auth/auth.service.js';
  * full Express API and Expo mobile/web client can be previewed without Docker
  * or an external MongoDB Atlas cluster. Data resets when the process stops.
  */
+function getLanAddresses(): { name: string; address: string }[] {
+  const nets = os.networkInterfaces();
+  const results: { name: string; address: string }[] = [];
+  for (const [name, entries] of Object.entries(nets)) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      if (entry.family === 'IPv4' && !entry.internal && !entry.address.startsWith('169.254.')) {
+        results.push({ name, address: entry.address });
+      }
+    }
+  }
+  return results.sort((a, b) => {
+    const aVirtual = /vmware|virtual|vbox|docker|vethernet|wsl/i.test(a.name) ? 1 : 0;
+    const bVirtual = /vmware|virtual|vbox|docker|vethernet|wsl/i.test(b.name) ? 1 : 0;
+    return aVirtual - bVirtual;
+  });
+}
+
 async function startInMemoryDevServer() {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('dev:memory cannot run when NODE_ENV=production');
@@ -74,9 +93,13 @@ async function startInMemoryDevServer() {
   const app = createApp();
   const server = app.listen(env.PORT, env.HOST, () => {
     logger.info({ port: env.PORT, host: env.HOST }, 'Keyspex Tutorials dev:memory API listening');
+    const lanIps = getLanAddresses();
     console.warn('\n============================================================');
     console.warn('Keyspex Tutorials Dev API running (in-memory MongoDB)');
-    console.warn(`API URL:     http://localhost:${env.PORT}/api/v1/health`);
+    console.warn(`Local URL:   http://localhost:${env.PORT}/api/v1/health`);
+    for (const net of lanIps.slice(0, 3)) {
+      console.warn(`LAN (${net.name}): http://${net.address}:${env.PORT}/api/v1`);
+    }
     console.warn(`Owner Login: ${ownerEmail} / ${ownerPassword}`);
     console.warn('Branch:      Main Branch (MAIN)');
     console.warn('Note:        In-memory data resets when this process stops.');

@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import {
+  normalizeServerApiUrl,
+  resolveApiBaseUrlFromContext
+} from '../src/lib/resolveApiUrl';
 import { useAuthStore } from '../src/store/authStore';
 import { Brand, Palette } from '../src/theme/tokens';
 import {
@@ -8,13 +12,67 @@ import {
   rupeesInputToPaise
 } from '../src/utils/format';
 
-describe('Mobile Core — Theme, Formatting & Session State', () => {
+describe('Mobile Core — Theme, Formatting, URL Resolution & Session State', () => {
   it('enforces Keyspex Tutorials brand identity and Blue/White/Orange palette tokens', () => {
     expect(Brand.name).toBe('Keyspex Tutorials');
     expect(Palette.primaryBlue).toBe('#1769D2');
     expect(Palette.deepBlue).toBe('#124A9C');
     expect(Palette.orange).toBe('#FF9638');
     expect(Palette.white).toBe('#FFFFFF');
+  });
+
+  it('resolves API URL accurately across physical Android devices, emulators, and web', () => {
+    // Physical Android phone on Wi-Fi via Expo Go hostUri
+    expect(
+      resolveApiBaseUrlFromContext({
+        hostUri: '192.168.0.223:8081',
+        platformOS: 'android',
+        isDevice: true
+      })
+    ).toBe('http://192.168.0.223:4000/api/v1');
+
+    // Android Studio Emulator
+    expect(
+      resolveApiBaseUrlFromContext({
+        hostUri: 'localhost:8081',
+        platformOS: 'android',
+        isDevice: false
+      })
+    ).toBe('http://10.0.2.2:4000/api/v1');
+
+    // Physical Android phone over USB adb reverse (localhost hostUri)
+    expect(
+      resolveApiBaseUrlFromContext({
+        hostUri: 'localhost:8081',
+        platformOS: 'android',
+        isDevice: true
+      })
+    ).toBe('http://localhost:4000/api/v1');
+
+    // Expo Tunnel does not masquerade as port 4000
+    expect(
+      resolveApiBaseUrlFromContext({
+        hostUri: 'abc123.exp.direct:80',
+        platformOS: 'android',
+        isDevice: true
+      })
+    ).toBe('http://localhost:4000/api/v1');
+
+    // Explicit env override always wins
+    expect(
+      resolveApiBaseUrlFromContext({
+        envUrl: 'http://192.168.0.223:4000/api/v1',
+        hostUri: '192.168.64.1:8081',
+        platformOS: 'android',
+        isDevice: true
+      })
+    ).toBe('http://192.168.0.223:4000/api/v1');
+
+    // User-typed IP normalization
+    expect(normalizeServerApiUrl('192.168.0.223')).toBe('http://192.168.0.223:4000/api/v1');
+    expect(normalizeServerApiUrl('http://192.168.0.223:4000')).toBe(
+      'http://192.168.0.223:4000/api/v1'
+    );
   });
 
   it('converts rupee strings to exact integer paise without floating-point drift', () => {
