@@ -1,0 +1,20 @@
+{
+  "name": "keyspex-tutorials-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Keyspex Tutorials — Multi-branch coaching institute management app (Expo + React Native + Express + MongoDB)",
+  "scripts": {
+    "setup": "node scripts/run-workspace.mjs setup",
+    "postinstall": "node scripts/run-workspace.mjs setup",
+    "dev:memory": "node scripts/run-workspace.mjs dev:memory",
+    "dev": "node scripts/run-workspace.mjs dev",
+    "web": "node scripts/run-workspace.mjs web",
+    "start": "node scripts/run-workspace.mjs start",
+    "android": "node scripts/run-workspace.mjs android",
+    "ios": "node scripts/run-workspace.mjs ios",
+    "typecheck": "node scripts/run-workspace.mjs typecheck",
+    "lint": "node scripts/run-workspace.mjs lint",
+    "test": "node scripts/run-workspace.mjs test",
+    "build": "node scripts/run-workspace.mjs build"
+  }
+}

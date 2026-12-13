@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Build outputs
+dist/
+build/
+.expo/
+web-build/
+android/
+ios/
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Coverage & test temp
+coverage/
+.vitest/
+tmp/
+
+# Local GRAVITAS scratch (if created)
+.gravitas/
