@@ -46,12 +46,12 @@ async function main() {
     ownerEmail,
     password: ownerPassword,
     instituteName,
-    instituteAddress: 'Main Campus, Pune',
+    instituteAddress: process.env.PROVISION_INSTITUTE_ADDRESS ?? '',
     initialBranch: {
-      name: 'Main Branch',
-      code: 'MAIN',
-      address: 'FC Road, Pune',
-      city: 'Pune'
+      name: process.env.PROVISION_BRANCH_NAME ?? 'Main Branch',
+      code: process.env.PROVISION_BRANCH_CODE ?? 'MAIN',
+      address: process.env.PROVISION_BRANCH_ADDRESS ?? 'Main Campus',
+      city: process.env.PROVISION_BRANCH_CITY ?? ''
     }
   });
 

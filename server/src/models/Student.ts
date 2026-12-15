@@ -6,6 +6,7 @@ export interface IStudent {
   instituteId: Types.ObjectId;
   branchId: Types.ObjectId;
   classBatchId?: Types.ObjectId | null;
+  userId?: Types.ObjectId;
   studentCode: string;
   fullName: string;
   phone: string;
@@ -32,6 +33,7 @@ const studentSchema = new Schema<IStudent>(
       default: null,
       index: true
     },
+    userId: { type: Schema.Types.ObjectId, ref: 'User' },
     studentCode: {
       type: String,
       required: true,
@@ -63,5 +65,9 @@ const studentSchema = new Schema<IStudent>(
 studentSchema.index({ instituteId: 1, studentCode: 1 }, { unique: true });
 studentSchema.index({ instituteId: 1, branchId: 1, enrollmentStatus: 1 });
 studentSchema.index({ instituteId: 1, phone: 1 });
+studentSchema.index(
+  { userId: 1 },
+  { unique: true, partialFilterExpression: { userId: { $type: 'objectId' } } }
+);
 
 export const StudentModel = mongoose.model<IStudent>('Student', studentSchema);

@@ -15,12 +15,14 @@ import type {
   LoginResult,
   OwnerProfile,
   PaginatedResponse,
+  ParentCredentialsResult,
   PaymentItem,
   PaymentMethod,
   StudentFeeItem,
   StudentItem,
   SubjectItem,
   TeacherItem,
+  StudentCredentialsResult,
   TimetableEntryItem
 } from '@/types/api';
 
@@ -67,9 +69,9 @@ export interface ImportJobResult {
 
 export const ownerApi = {
   // Auth & Profile
-  async login(email: string, password: string): Promise<LoginResult> {
+    async login(identifier: string, password: string): Promise<LoginResult> {
     const res = await apiClient.post<ApiSuccessResponse<LoginResult>>('/auth/login', {
-      email,
+      identifier,
       password
     });
     return res.data.data;
@@ -84,6 +86,14 @@ export const ownerApi = {
 
   async logout(refreshToken?: string): Promise<void> {
     await apiClient.post('/auth/logout', { refreshToken });
+  },
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<LoginResult> {
+    const res = await apiClient.post<ApiSuccessResponse<LoginResult>>('/auth/change-password', {
+      currentPassword,
+      newPassword
+    });
+    return res.data.data;
   },
 
   async getOwnerProfile(): Promise<OwnerProfile> {
@@ -210,6 +220,28 @@ export const ownerApi = {
     const res = await apiClient.patch<ApiSuccessResponse<{ student: StudentItem }>>(
       `/students/${studentId}`,
       body
+    );
+    return res.data.data;
+  },
+
+  async issueStudentCredentials(
+    studentId: string,
+    sendVia: 'NONE' | 'SMS' | 'WHATSAPP' = 'NONE'
+  ): Promise<StudentCredentialsResult> {
+    const res = await apiClient.post<ApiSuccessResponse<StudentCredentialsResult>>(
+      `/students/${studentId}/credentials`,
+      { sendVia }
+    );
+    return res.data.data;
+  },
+
+  async issueParentCredentials(
+    studentId: string,
+    sendVia: 'NONE' | 'SMS' | 'WHATSAPP' = 'NONE'
+  ): Promise<ParentCredentialsResult> {
+    const res = await apiClient.post<ApiSuccessResponse<ParentCredentialsResult>>(
+      `/students/${studentId}/parent-credentials`,
+      { sendVia }
     );
     return res.data.data;
   },

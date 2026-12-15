@@ -7,7 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { queryClient } from '@/lib/queryClient';
 import { credentialStorage } from '@/lib/storage';
 import { ownerApi } from '@/services/ownerApi';
-import { useAuthStore } from '@/store/authStore';
+import { isPortalRoleSupported, useAuthStore } from '@/store/authStore';
 import { Palette } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -28,7 +28,7 @@ export default function RootLayout() {
         }
         if (refreshToken) {
           const refreshed = await ownerApi.refresh(refreshToken);
-          if (refreshed.user.role !== 'OWNER') {
+          if (!isPortalRoleSupported(refreshed.user.role)) {
             await credentialStorage.clearTokens();
             if (active) clearSession();
             return;
@@ -72,6 +72,8 @@ export default function RootLayout() {
           <Stack.Screen name="index" />
           <Stack.Screen name="(auth)" />
           <Stack.Screen name="(owner)" />
+          <Stack.Screen name="(student)" />
+          <Stack.Screen name="(parent)" />
         </Stack>
       </QueryClientProvider>
     </SafeAreaProvider>

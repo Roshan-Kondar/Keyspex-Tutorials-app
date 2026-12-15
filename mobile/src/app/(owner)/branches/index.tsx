@@ -116,7 +116,7 @@ export default function BranchesScreen() {
                   required
                   value={value}
                   onChangeText={onChange}
-                  placeholder="Kothrud Center"
+                  placeholder="Main Center"
                   error={errors.name?.message}
                 />
               )}
@@ -131,7 +131,7 @@ export default function BranchesScreen() {
                   value={value}
                   onChangeText={onChange}
                   autoCapitalize="characters"
-                  placeholder="KOT1"
+                  placeholder="BR01"
                   error={errors.code?.message}
                 />
               )}
@@ -145,7 +145,7 @@ export default function BranchesScreen() {
                   required
                   value={value}
                   onChangeText={onChange}
-                  placeholder="Paud Road, Pune"
+                  placeholder="Street address"
                   error={errors.address?.message}
                 />
               )}
@@ -154,7 +154,7 @@ export default function BranchesScreen() {
               control={control}
               name="city"
               render={({ field: { value, onChange } }) => (
-                <FormField label="City" value={value} onChangeText={onChange} placeholder="Pune" />
+                <FormField label="City" value={value} onChangeText={onChange} placeholder="City" />
               )}
             />
             <Controller
@@ -166,7 +166,7 @@ export default function BranchesScreen() {
                   value={value}
                   onChangeText={onChange}
                   keyboardType="phone-pad"
-                  placeholder="+91 98000 00000"
+                  placeholder="+91 XXXXX XXXXX"
                 />
               )}
             />

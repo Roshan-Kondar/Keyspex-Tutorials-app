@@ -1,16 +1,25 @@
+import argon2 from 'argon2';
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { runInTransaction } from '../../config/db.js';
+import { getEnv } from '../../config/env.js';
 import { assertInstituteBranch, assertValidObjectId } from '../../middleware/authorize.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { ClassBatchModel } from '../../models/ClassBatch.js';
 import type { EnrollmentStatus } from '../../models/enums.js';
+import { GuardianLinkModel } from '../../models/GuardianLink.js';
 import { InstallmentModel } from '../../models/Installment.js';
 import { InstituteModel } from '../../models/Institute.js';
+import { NotificationLogModel } from '../../models/NotificationLog.js';
 import { PaymentModel } from '../../models/Payment.js';
+import { RefreshTokenModel } from '../../models/RefreshToken.js';
 import { StudentModel, type IStudent } from '../../models/Student.js';
 import { StudentFeeModel } from '../../models/StudentFee.js';
+import { UserModel } from '../../models/User.js';
 import { buildPagination, toPaginatedResult } from '../../utils/pagination.js';
+import { buildTrailingPhoneRegex, normalizePhone, phonesMatch } from '../../utils/phone.js';
 import { recordAuditLog } from '../audit/audit.service.js';
+import { resolveNotificationProvider } from '../notifications/notification.provider.js';
 
 export interface CreateStudentInput {
   instituteId: string;
@@ -50,19 +59,57 @@ export async function generateNextStudentCode(
   instituteId: string,
   session?: mongoose.ClientSession | null
 ): Promise<string> {
-  // TODO — product decision required: finalize student-code format/rules (Context.md §14)
-  const institute = await InstituteModel.findByIdAndUpdate(
-    instituteId,
-    { $inc: { 'settings.studentCodeNextSeq': 1 } },
-    { session: session ?? undefined, returnDocument: 'before' }
-  ).lean();
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    // TODO — product decision required: finalize student-code format/rules (Context.md §7)
+    const institute = await InstituteModel.findByIdAndUpdate(
+      instituteId,
+      { $inc: { 'settings.studentCodeNextSeq': 1 } },
+      { session: session ?? undefined, returnDocument: 'before' }
+    ).lean();
 
-  if (!institute) {
-    throw new AppError(404, 'INSTITUTE_NOT_FOUND', 'Institute not found');
+    if (!institute) {
+      throw new AppError(404, 'INSTITUTE_NOT_FOUND', 'Institute not found');
+    }
+    const prefix = institute.settings?.studentCodePrefix || 'KSPX';
+    const seq = institute.settings?.studentCodeNextSeq ?? 1;
+    const candidate = `${prefix}-${String(seq).padStart(4, '0')}`;
+
+    const exists = await StudentModel.exists({ instituteId, studentCode: candidate }).session(
+      session ?? null
+    );
+    if (!exists) {
+      return candidate;
+    }
   }
-  const prefix = institute.settings?.studentCodePrefix || 'KSPX';
-  const seq = institute.settings?.studentCodeNextSeq ?? 1;
-  return `${prefix}-${String(seq).padStart(4, '0')}`;
+
+  throw new AppError(409, 'STUDENT_CODE_EXHAUSTED', 'Unable to allocate unique student code');
+}
+
+async function generateNextParentLoginId(
+  instituteId: string,
+  session?: mongoose.ClientSession | null
+): Promise<string> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const institute = await InstituteModel.findByIdAndUpdate(
+      instituteId,
+      { $inc: { 'settings.parentCodeNextSeq': 1 } },
+      { session: session ?? undefined, returnDocument: 'before' }
+    ).lean();
+
+    if (!institute) {
+      throw new AppError(404, 'INSTITUTE_NOT_FOUND', 'Institute not found');
+    }
+    const prefix = institute.settings?.studentCodePrefix || 'KSPX';
+    const seq = institute.settings?.parentCodeNextSeq ?? 1;
+    const candidate = `${prefix}-P-${String(seq).padStart(4, '0')}`;
+
+    const exists = await UserModel.exists({ loginId: candidate }).session(session ?? null);
+    if (!exists) {
+      return candidate;
+    }
+  }
+
+  throw new AppError(409, 'PARENT_CODE_EXHAUSTED', 'Unable to allocate unique parent login ID');
 }
 
 async function assertClassBatchInBranch(
@@ -367,15 +414,44 @@ export async function getStudentDetail(instituteId: string, studentId: string) {
   }
 
   const now = new Date();
-  const [fees, installments, payments] = await Promise.all([
+  const [fees, installments, payments, linkedUser, activeGuardianLink] = await Promise.all([
     StudentFeeModel.find({ instituteId, studentId: student._id }).sort({ createdAt: -1 }).lean(),
     InstallmentModel.find({ instituteId, studentId: student._id })
       .sort({ sequenceNumber: 1 })
       .lean(),
     PaymentModel.find({ instituteId, studentId: student._id })
       .sort({ paidAt: -1, createdAt: -1 })
+      .lean(),
+    student.userId
+      ? UserModel.findOne({ _id: student.userId, instituteId })
+          .select('loginId status mustChangePassword lastLoginAt')
+          .lean()
+      : Promise.resolve(null),
+    GuardianLinkModel.findOne({
+      instituteId,
+      studentId: student._id,
+      status: 'ACTIVE'
+    })
+      .select('parentUserId')
       .lean()
   ]);
+
+  const [linkedParentUser, linkedChildrenCount] = activeGuardianLink
+    ? await Promise.all([
+        UserModel.findOne({
+          _id: activeGuardianLink.parentUserId,
+          instituteId,
+          role: 'PARENT'
+        })
+          .select('loginId status mustChangePassword lastLoginAt')
+          .lean(),
+        GuardianLinkModel.countDocuments({
+          instituteId,
+          parentUserId: activeGuardianLink.parentUserId,
+          status: 'ACTIVE'
+        })
+      ])
+    : [null, 0];
 
   const reversedIds = new Set(
     payments
@@ -468,6 +544,23 @@ export async function getStudentDetail(instituteId: string, studentId: string) {
       enrollmentStatus: student.enrollmentStatus,
       admissionDate: student.admissionDate.toISOString(),
       notes: student.notes,
+      credentialStatus: {
+        provisioned: Boolean(linkedUser),
+        loginId: linkedUser?.loginId ?? student.studentCode,
+        accountStatus: linkedUser?.status ?? null,
+        mustChangePassword: linkedUser?.mustChangePassword ?? false,
+        lastLoginAt: linkedUser?.lastLoginAt ? linkedUser.lastLoginAt.toISOString() : null
+      },
+      parentCredentialStatus: {
+        provisioned: Boolean(linkedParentUser),
+        loginId: linkedParentUser?.loginId ?? null,
+        accountStatus: linkedParentUser?.status ?? null,
+        mustChangePassword: linkedParentUser?.mustChangePassword ?? false,
+        lastLoginAt: linkedParentUser?.lastLoginAt
+          ? linkedParentUser.lastLoginAt.toISOString()
+          : null,
+        linkedChildrenCount
+      },
       feeSummary: {
         totalPayablePaise,
         totalPaidPaise,
@@ -516,7 +609,7 @@ export async function updateStudent(input: UpdateStudentInput) {
       throw new AppError(
         409,
         'BRANCH_TRANSFER_POLICY_REQUIRED',
-        'TODO — product decision required: branch transfer rules for students with fee balances (Context.md §14)'
+        'TODO — product decision required: branch transfer rules for students with fee balances'
       );
     }
     await assertInstituteBranch(input.instituteId, input.branchId, { requireActive: true });
@@ -562,4 +655,448 @@ export async function updateStudent(input: UpdateStudentInput) {
   });
 
   return getStudentDetail(input.instituteId, student._id.toString());
+}
+
+type CredentialDeliveryStatus =
+  | 'NOT_REQUESTED'
+  | 'SENT'
+  | 'SKIPPED_DRY_RUN'
+  | 'FAILED'
+  | 'OPTED_OUT';
+
+async function dispatchCredentialNotice(params: {
+  instituteId: string;
+  branchId: mongoose.Types.ObjectId;
+  studentId: mongoose.Types.ObjectId;
+  recipientType: 'STUDENT' | 'GUARDIAN';
+  recipientName: string;
+  recipientContact: string;
+  templateKey: 'STUDENT_CREDENTIALS' | 'PARENT_CREDENTIALS';
+  notificationOptOut?: boolean;
+  sendVia: 'NONE' | 'SMS' | 'WHATSAPP';
+  variables: Record<string, string>;
+}): Promise<CredentialDeliveryStatus> {
+  if (params.sendVia === 'NONE') {
+    return 'NOT_REQUESTED';
+  }
+
+  const provider = resolveNotificationProvider(getEnv().NOTIFICATION_PROVIDER);
+  const idempotencyKey = `${params.templateKey.toLowerCase()}:${params.studentId.toString()}:${Date.now()}:${params.sendVia}`;
+
+  if (params.notificationOptOut) {
+    await NotificationLogModel.create({
+      instituteId: params.instituteId,
+      branchId: params.branchId,
+      studentId: params.studentId,
+      recipientType: params.recipientType,
+      recipientName: params.recipientName,
+      recipientContact: params.recipientContact,
+      channel: params.sendVia,
+      provider: provider.name,
+      templateKey: params.templateKey,
+      templateVersion: 'v1',
+      status: 'OPTED_OUT',
+      idempotencyKey,
+      attempts: 1
+    });
+    return 'OPTED_OUT';
+  }
+
+  const delivery = await provider.send({
+    recipientName: params.recipientName,
+    recipientContact: params.recipientContact,
+    channel: params.sendVia,
+    templateKey: params.templateKey,
+    templateVersion: 'v1',
+    variables: params.variables
+  });
+
+  await NotificationLogModel.create({
+    instituteId: params.instituteId,
+    branchId: params.branchId,
+    studentId: params.studentId,
+    recipientType: params.recipientType,
+    recipientName: params.recipientName,
+    recipientContact: params.recipientContact,
+    channel: params.sendVia,
+    provider: delivery.provider,
+    templateKey: params.templateKey,
+    templateVersion: 'v1',
+    status: delivery.status,
+    providerReference: delivery.providerReference,
+    idempotencyKey,
+    attempts: 1,
+    errorMessage: delivery.errorMessage,
+    sentAt: delivery.status === 'SENT' ? new Date() : undefined
+  });
+
+  return delivery.status;
+}
+
+export async function issueStudentCredentials(params: {
+  instituteId: string;
+  actorUserId: string;
+  studentId: string;
+  sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
+}) {
+  assertValidObjectId(params.studentId, 'studentId');
+  const student = await StudentModel.findOne({
+    _id: params.studentId,
+    instituteId: params.instituteId
+  });
+
+  if (!student) {
+    throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found in your institute');
+  }
+
+  if (student.enrollmentStatus === 'DROPPED' || student.enrollmentStatus === 'INACTIVE') {
+    throw new AppError(
+      409,
+      'STUDENT_ENROLLMENT_INACTIVE',
+      'Cannot issue login credentials for an inactive or dropped student'
+    );
+  }
+
+  const existingUser = student.userId
+    ? await UserModel.findOne({ _id: student.userId, instituteId: params.instituteId }).lean()
+    : null;
+
+  const baseLoginId = student.studentCode.trim().toUpperCase();
+  const loginCollision = await UserModel.exists({
+    loginId: baseLoginId,
+    ...(existingUser ? { _id: { $ne: existingUser._id } } : {})
+  });
+  const loginId = loginCollision
+    ? `${baseLoginId}-${params.instituteId.slice(-4).toUpperCase()}`
+    : baseLoginId;
+
+  let safeEmail: string | undefined;
+  if (student.email) {
+    const emailClaimed = await UserModel.exists({
+      email: student.email.toLowerCase(),
+      ...(existingUser ? { _id: { $ne: existingUser._id } } : {})
+    });
+    if (!emailClaimed) {
+      safeEmail = student.email.toLowerCase();
+    }
+  }
+
+  const rawTempPassword = `KSPX-${crypto.randomBytes(5).toString('base64url')}`;
+  const passwordHash = await argon2.hash(rawTempPassword, { type: argon2.argon2id });
+  const isReset = Boolean(existingUser);
+
+  const provisionedUserId = await runInTransaction(async (session) => {
+    let targetUserId = existingUser?._id;
+
+    if (targetUserId) {
+      await UserModel.updateOne(
+        { _id: targetUserId, instituteId: params.instituteId },
+        {
+          $set: {
+            name: student.fullName,
+            loginId,
+            phone: student.phone,
+            passwordHash,
+            status: 'ACTIVE',
+            mustChangePassword: true,
+            ...(safeEmail ? { email: safeEmail } : {})
+          }
+        },
+        session ? { session } : undefined
+      );
+
+      await RefreshTokenModel.updateMany(
+        { userId: targetUserId, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date() } },
+        session ? { session } : undefined
+      );
+    } else {
+      const [createdUser] = await UserModel.create(
+        [
+          {
+            name: student.fullName,
+            loginId,
+            ...(safeEmail ? { email: safeEmail } : {}),
+            phone: student.phone,
+            passwordHash,
+            role: 'STUDENT',
+            instituteId: params.instituteId,
+            status: 'ACTIVE',
+            mustChangePassword: true
+          }
+        ],
+        session ? { session } : undefined
+      );
+
+      if (!createdUser) {
+        throw new Error('Failed to create student user account');
+      }
+
+      targetUserId = createdUser._id;
+      student.userId = createdUser._id;
+      await student.save(session ? { session } : undefined);
+    }
+
+    await recordAuditLog({
+      instituteId: params.instituteId,
+      branchId: student.branchId.toString(),
+      actorUserId: params.actorUserId,
+      actorRole: 'OWNER',
+      action: isReset ? 'STUDENT_CREDENTIALS_RESET' : 'STUDENT_CREDENTIALS_ISSUED',
+      targetType: 'Student',
+      targetId: student._id.toString(),
+      metadata: { loginId, sendVia: params.sendVia ?? 'NONE' },
+      session
+    });
+
+    return targetUserId.toString();
+  });
+
+  const channel = params.sendVia ?? 'NONE';
+  const deliveryStatus = await dispatchCredentialNotice({
+    instituteId: params.instituteId,
+    branchId: student.branchId,
+    studentId: student._id,
+    recipientType: 'STUDENT',
+    recipientName: student.fullName,
+    recipientContact: student.phone,
+    templateKey: 'STUDENT_CREDENTIALS',
+    notificationOptOut: student.notificationOptOut,
+    sendVia: channel,
+    variables: {
+      studentName: student.fullName,
+      loginId,
+      temporaryPassword: rawTempPassword
+    }
+  });
+
+  return {
+    studentId: student._id.toString(),
+    userId: provisionedUserId,
+    isReset,
+    // Returned once at provisioning/reset time; never stored in plaintext or returned by GETs.
+    temporaryCredentialNotice: {
+      loginId,
+      temporaryPassword: rawTempPassword,
+      mustChangePassword: true,
+      deliveryChannel: channel,
+      deliveryStatus
+    }
+  };
+}
+
+export async function issueParentCredentials(params: {
+  instituteId: string;
+  actorUserId: string;
+  studentId: string;
+  sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
+}) {
+  assertValidObjectId(params.studentId, 'studentId');
+  const student = await StudentModel.findOne({
+    _id: params.studentId,
+    instituteId: params.instituteId
+  });
+
+  if (!student) {
+    throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found in your institute');
+  }
+
+  if (student.enrollmentStatus === 'DROPPED' || student.enrollmentStatus === 'INACTIVE') {
+    throw new AppError(
+      409,
+      'STUDENT_ENROLLMENT_INACTIVE',
+      'Cannot issue parent login credentials for an inactive or dropped student'
+    );
+  }
+
+  const normalizedGuardianPhone = normalizePhone(student.guardianPhone);
+  const trailingRegex = buildTrailingPhoneRegex(student.guardianPhone);
+
+  // Locate existing parent account either via this student's active GuardianLink
+  // or by matching guardian phone within the same institute (multi-child family).
+  const existingLink = await GuardianLinkModel.findOne({
+    instituteId: params.instituteId,
+    studentId: student._id,
+    status: 'ACTIVE'
+  }).lean();
+
+  let existingParent = existingLink
+    ? await UserModel.findOne({
+        _id: existingLink.parentUserId,
+        instituteId: params.instituteId,
+        role: 'PARENT'
+      }).lean()
+    : null;
+
+  if (!existingParent && trailingRegex) {
+    const phoneCandidates = await UserModel.find({
+      instituteId: params.instituteId,
+      role: 'PARENT',
+      phone: trailingRegex
+    }).lean();
+    existingParent =
+      phoneCandidates.find((u) => u.phone && phonesMatch(u.phone, student.guardianPhone)) ?? null;
+  }
+
+  // Find all active/completed siblings in the same institute sharing the guardian phone.
+  const siblingCandidates = trailingRegex
+    ? await StudentModel.find({
+        instituteId: params.instituteId,
+        enrollmentStatus: { $in: ['ACTIVE', 'COMPLETED'] },
+        guardianPhone: trailingRegex
+      })
+        .select('_id guardianPhone guardianRelation')
+        .lean()
+    : [];
+
+  const siblingMap = new Map<string, { _id: mongoose.Types.ObjectId; guardianRelation?: string }>();
+  siblingMap.set(student._id.toString(), {
+    _id: student._id,
+    guardianRelation: student.guardianRelation
+  });
+  for (const cand of siblingCandidates) {
+    if (phonesMatch(cand.guardianPhone, student.guardianPhone)) {
+      siblingMap.set(cand._id.toString(), {
+        _id: cand._id,
+        guardianRelation: cand.guardianRelation
+      });
+    }
+  }
+
+  const rawTempPassword = `KSPX-${crypto.randomBytes(5).toString('base64url')}`;
+  const passwordHash = await argon2.hash(rawTempPassword, { type: argon2.argon2id });
+  const isReset = Boolean(existingParent);
+
+  const provisioned = await runInTransaction(async (session) => {
+    let targetUserId = existingParent?._id;
+    let loginId = existingParent?.loginId;
+
+    if (targetUserId) {
+      if (!loginId) {
+        loginId = await generateNextParentLoginId(params.instituteId, session);
+      }
+      await UserModel.updateOne(
+        { _id: targetUserId, instituteId: params.instituteId },
+        {
+          $set: {
+            name: student.guardianName,
+            loginId,
+            phone: normalizedGuardianPhone || student.guardianPhone,
+            passwordHash,
+            status: 'ACTIVE',
+            mustChangePassword: true
+          }
+        },
+        session ? { session } : undefined
+      );
+
+      await RefreshTokenModel.updateMany(
+        { userId: targetUserId, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date() } },
+        session ? { session } : undefined
+      );
+    } else {
+      loginId = await generateNextParentLoginId(params.instituteId, session);
+      const [createdParent] = await UserModel.create(
+        [
+          {
+            name: student.guardianName,
+            loginId,
+            phone: normalizedGuardianPhone || student.guardianPhone,
+            passwordHash,
+            role: 'PARENT',
+            instituteId: params.instituteId,
+            status: 'ACTIVE',
+            mustChangePassword: true
+          }
+        ],
+        session ? { session } : undefined
+      );
+      if (!createdParent) {
+        throw new Error('Failed to create parent user account');
+      }
+      targetUserId = createdParent._id;
+    }
+
+    const verifiedAt = new Date();
+    for (const sibling of siblingMap.values()) {
+      await GuardianLinkModel.findOneAndUpdate(
+        {
+          instituteId: params.instituteId,
+          parentUserId: targetUserId,
+          studentId: sibling._id
+        },
+        {
+          $set: {
+            relationship: sibling.guardianRelation?.trim() || 'Guardian',
+            verifiedAt,
+            status: 'ACTIVE'
+          }
+        },
+        { upsert: true, session: session ?? undefined }
+      );
+    }
+
+    const linkedChildrenCount = await GuardianLinkModel.countDocuments({
+      instituteId: params.instituteId,
+      parentUserId: targetUserId,
+      status: 'ACTIVE'
+    }).session(session ?? null);
+
+    await recordAuditLog({
+      instituteId: params.instituteId,
+      branchId: student.branchId.toString(),
+      actorUserId: params.actorUserId,
+      actorRole: 'OWNER',
+      action: isReset ? 'PARENT_CREDENTIALS_RESET' : 'PARENT_CREDENTIALS_ISSUED',
+      targetType: 'Student',
+      targetId: student._id.toString(),
+      metadata: {
+        parentUserId: targetUserId.toString(),
+        loginId,
+        linkedChildrenCount,
+        sendVia: params.sendVia ?? 'NONE'
+      },
+      session
+    });
+
+    return {
+      parentUserId: targetUserId.toString(),
+      loginId,
+      linkedChildrenCount
+    };
+  });
+
+  const channel = params.sendVia ?? 'NONE';
+  const deliveryStatus = await dispatchCredentialNotice({
+    instituteId: params.instituteId,
+    branchId: student.branchId,
+    studentId: student._id,
+    recipientType: 'GUARDIAN',
+    recipientName: student.guardianName,
+    recipientContact: student.guardianPhone,
+    templateKey: 'PARENT_CREDENTIALS',
+    notificationOptOut: student.notificationOptOut,
+    sendVia: channel,
+    variables: {
+      guardianName: student.guardianName,
+      studentName: student.fullName,
+      loginId: provisioned.loginId,
+      temporaryPassword: rawTempPassword
+    }
+  });
+
+  return {
+    studentId: student._id.toString(),
+    parentUserId: provisioned.parentUserId,
+    linkedChildrenCount: provisioned.linkedChildrenCount,
+    isReset,
+    temporaryCredentialNotice: {
+      loginId: provisioned.loginId,
+      temporaryPassword: rawTempPassword,
+      mustChangePassword: true,
+      deliveryChannel: channel,
+      deliveryStatus
+    }
+  };
 }

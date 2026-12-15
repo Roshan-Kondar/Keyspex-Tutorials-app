@@ -269,6 +269,29 @@ export function useOwnerMutations() {
     onSuccess: invalidateAllOperational
   });
 
+  const issueStudentCredentials = useMutation({
+    mutationFn: ({
+      studentId,
+      sendVia = 'NONE'
+    }: {
+      studentId: string;
+      sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
+    }) => ownerApi.issueStudentCredentials(studentId, sendVia),
+    onSuccess: (_data, vars) =>
+      qc.invalidateQueries({ queryKey: queryKeys.student(vars.studentId) })
+  });
+
+  const issueParentCredentials = useMutation({
+    mutationFn: ({
+      studentId,
+      sendVia = 'NONE'
+    }: {
+      studentId: string;
+      sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
+    }) => ownerApi.issueParentCredentials(studentId, sendVia),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['students'] })
+  });
+
   return {
     createBranch,
     updateBranch,
@@ -281,6 +304,8 @@ export function useOwnerMutations() {
     createFeePlan,
     assignStudentFee,
     recordPayment,
-    reversePayment
+    reversePayment,
+    issueStudentCredentials,
+    issueParentCredentials
   };
 }

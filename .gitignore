@@ -29,3 +29,7 @@ tmp/
 
 # Local GRAVITAS scratch (if created)
 .gravitas/
+
+
+# Local dev file uploads
+storage/

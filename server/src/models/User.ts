@@ -4,7 +4,8 @@ import { ACCOUNT_STATUSES, ROLES, type AccountStatus, type Role } from './enums.
 export interface IUser {
   _id: Types.ObjectId;
   name: string;
-  email: string;
+  email?: string;
+  loginId?: string;
   phone?: string;
   passwordHash: string;
   role: Role;
@@ -19,7 +20,8 @@ export interface IUser {
 const userSchema = new Schema<IUser>(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },
-    email: { type: String, required: true, trim: true, lowercase: true, maxlength: 254 },
+    email: { type: String, trim: true, lowercase: true, maxlength: 254 },
+    loginId: { type: String, trim: true, uppercase: true, maxlength: 60 },
     phone: { type: String, trim: true, maxlength: 20 },
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ROLES, required: true },
@@ -40,7 +42,8 @@ const userSchema = new Schema<IUser>(
   }
 );
 
-userSchema.index({ email: 1 }, { unique: true });
+userSchema.index({ email: 1 }, { unique: true, sparse: true });
+userSchema.index({ loginId: 1 }, { unique: true, sparse: true });
 userSchema.index({ instituteId: 1, role: 1, status: 1 });
 
 export const UserModel = mongoose.model<IUser>('User', userSchema);

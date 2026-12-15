@@ -1,8 +1,14 @@
+import { StudentModel } from '../models/Student.js';
+import { GuardianLinkModel } from '../models/GuardianLink.js';
 import type { NextFunction, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { BranchModel, type IBranch } from '../models/Branch.js';
 import type { Role } from '../models/enums.js';
-import type { AuthContext } from '../types/express.js';
+import type {
+  AuthContext,
+  ParentAuthContext,
+  StudentAuthContext
+} from '../types/express.js';
 import { AppError } from './errorHandler.js';
 
 export interface OwnerAuthContext extends AuthContext {
@@ -35,6 +41,156 @@ export function getOwnerAuth(req: Request): OwnerAuthContext {
 export function requireOwnerContext(req: Request, _res: Response, next: NextFunction): void {
   getOwnerAuth(req);
   next();
+}
+
+export async function requireStudentContext(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  if (!req.auth) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+  if (req.auth.role !== 'STUDENT' || !req.auth.instituteId) {
+    throw new AppError(403, 'FORBIDDEN', 'Student access with an active institute is required');
+  }
+
+  const student = await StudentModel.findOne({
+    userId: req.auth.userId,
+    instituteId: req.auth.instituteId
+  })
+    .select('_id branchId classBatchId studentCode fullName enrollmentStatus')
+    .lean();
+
+  if (!student) {
+    throw new AppError(403, 'STUDENT_PROFILE_NOT_LINKED', 'Student profile not found for this account');
+  }
+
+  if (student.enrollmentStatus === 'DROPPED' || student.enrollmentStatus === 'INACTIVE') {
+    throw new AppError(403, 'STUDENT_ENROLLMENT_INACTIVE', 'Student enrollment is inactive');
+  }
+
+  req.studentAuth = {
+    ...req.auth,
+    role: 'STUDENT',
+    instituteId: req.auth.instituteId,
+    studentId: student._id.toString(),
+    branchId: student.branchId.toString(),
+    classBatchId: student.classBatchId ? student.classBatchId.toString() : null,
+    studentCode: student.studentCode,
+    name: student.fullName
+  };
+
+  next();
+}
+
+export function getStudentAuth(req: Request): StudentAuthContext {
+  if (!req.studentAuth) {
+    throw new AppError(403, 'FORBIDDEN', 'Student context is required');
+  }
+  return req.studentAuth;
+}
+
+export async function requireParentContext(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  if (!req.auth) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+  if (req.auth.role !== 'PARENT' || !req.auth.instituteId) {
+    throw new AppError(403, 'FORBIDDEN', 'Parent access with an active institute is required');
+  }
+
+  const links = await GuardianLinkModel.find({
+    instituteId: req.auth.instituteId,
+    parentUserId: req.auth.userId,
+    status: 'ACTIVE'
+  })
+    .select('studentId')
+    .lean();
+
+  if (links.length === 0) {
+    throw new AppError(
+      403,
+      'PARENT_NO_LINKED_STUDENTS',
+      'No active students are linked to this parent account'
+    );
+  }
+
+  req.parentAuth = {
+    ...req.auth,
+    role: 'PARENT',
+    instituteId: req.auth.instituteId,
+    linkedStudentIds: links.map((l) => l.studentId.toString())
+  };
+
+  next();
+}
+
+export function getParentAuth(req: Request): ParentAuthContext {
+  if (!req.parentAuth) {
+    throw new AppError(403, 'FORBIDDEN', 'Parent context is required');
+  }
+  return req.parentAuth;
+}
+
+export async function assertParentChildAccess(
+  auth: ParentAuthContext,
+  studentId: string
+): Promise<{
+  instituteId: string;
+  studentId: string;
+  branchId: string;
+  classBatchId: string | null;
+  studentCode: string;
+  fullName: string;
+  relationship: string;
+}> {
+  assertValidObjectId(studentId, 'studentId');
+
+  const link = await GuardianLinkModel.findOne({
+    instituteId: auth.instituteId,
+    parentUserId: auth.userId,
+    studentId,
+    status: 'ACTIVE'
+  })
+    .select('relationship')
+    .lean();
+
+  if (!link) {
+    throw new AppError(
+      403,
+      'PARENT_CHILD_ACCESS_DENIED',
+      'You do not have access to this student record'
+    );
+  }
+
+  const student = await StudentModel.findOne({
+    _id: studentId,
+    instituteId: auth.instituteId
+  })
+    .select('_id branchId classBatchId studentCode fullName enrollmentStatus')
+    .lean();
+
+  if (!student) {
+    throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found in this institute');
+  }
+
+  if (student.enrollmentStatus === 'DROPPED' || student.enrollmentStatus === 'INACTIVE') {
+    throw new AppError(403, 'STUDENT_ENROLLMENT_INACTIVE', 'Student enrollment is inactive');
+  }
+
+  return {
+    instituteId: auth.instituteId,
+    studentId: student._id.toString(),
+    branchId: student.branchId.toString(),
+    classBatchId: student.classBatchId ? student.classBatchId.toString() : null,
+    studentCode: student.studentCode,
+    fullName: student.fullName,
+    relationship: link.relationship
+  };
 }
 
 export function assertValidObjectId(id: string, fieldName = 'id'): mongoose.Types.ObjectId {

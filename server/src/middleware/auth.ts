@@ -62,6 +62,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     role: user.role,
     instituteId: user.instituteId ? user.instituteId.toString() : null,
     email: user.email,
+    loginId: user.loginId,
     name: user.name
   };
 

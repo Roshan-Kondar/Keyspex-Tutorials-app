@@ -45,7 +45,8 @@ export interface PaginatedResponse<T> {
 export interface AuthUser {
   id: string;
   name: string;
-  email: string;
+  email?: string;
+  loginId?: string;
   role: Role;
   instituteId: string | null;
   instituteName: string | null;
@@ -167,6 +168,50 @@ export interface TeacherItem {
   createdAt: string;
 }
 
+export interface StudentCredentialStatus {
+  provisioned: boolean;
+  loginId: string;
+  accountStatus: AccountStatus | null;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+}
+
+export interface ParentCredentialStatus {
+  provisioned: boolean;
+  loginId: string | null;
+  accountStatus: AccountStatus | null;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  linkedChildrenCount: number;
+}
+
+export interface StudentCredentialsResult {
+  studentId: string;
+  userId: string;
+  isReset: boolean;
+  temporaryCredentialNotice: {
+    loginId: string;
+    temporaryPassword: string;
+    mustChangePassword: boolean;
+    deliveryChannel: 'NONE' | 'SMS' | 'WHATSAPP';
+    deliveryStatus: string;
+  };
+}
+
+export interface ParentCredentialsResult {
+  studentId: string;
+  parentUserId: string;
+  linkedChildrenCount: number;
+  isReset: boolean;
+  temporaryCredentialNotice: {
+    loginId: string;
+    temporaryPassword: string;
+    mustChangePassword: boolean;
+    deliveryChannel: 'NONE' | 'SMS' | 'WHATSAPP';
+    deliveryStatus: string;
+  };
+}
+
 export interface StudentItem {
   id: string;
   instituteId: string;
@@ -184,6 +229,8 @@ export interface StudentItem {
   enrollmentStatus: EnrollmentStatus;
   admissionDate: string;
   notes?: string;
+  credentialStatus?: StudentCredentialStatus;
+  parentCredentialStatus?: ParentCredentialStatus;
   feeSummary?: {
     totalPayablePaise: number;
     totalPaidPaise: number;
@@ -357,4 +404,473 @@ export interface AnalyticsOverview {
     overdue: number;
   };
   recentTransactions: PaymentItem[];
+}
+
+// --- Student Portal Types ---
+
+export type ExamType = 'CLASS_TEST' | 'QUIZ' | 'MIDTERM' | 'FINAL' | 'ASSIGNMENT';
+export type MaterialType = 'PDF' | 'IMAGE' | 'LINK' | 'NOTE';
+export type StudentNotificationType =
+  | 'FEE_DUE'
+  | 'FEE_OVERDUE'
+  | 'MARKS_PUBLISHED'
+  | 'NOTE_ADDED'
+  | 'TIMETABLE_UPDATED';
+
+export interface StudentProfileData {
+  student: {
+    id: string;
+    studentCode: string;
+    fullName: string;
+    phone: string;
+    email?: string;
+    enrollmentStatus: EnrollmentStatus;
+    admissionDate: string;
+    guardianName: string;
+    guardianPhone: string;
+    guardianRelation?: string;
+  };
+  institute: {
+    id: string;
+    name: string;
+    currency: string;
+    contactPhone?: string;
+    address?: string;
+  };
+  branch: {
+    id: string;
+    name: string;
+    code: string;
+    address: string;
+    city?: string;
+    phone?: string;
+  };
+  classBatch: {
+    id: string;
+    name: string;
+    code: string;
+    academicYear?: string;
+  } | null;
+}
+
+export interface StudentTimetableItem {
+  id: string;
+  dayOfWeek: DayOfWeek;
+  startTime: string;
+  endTime: string;
+  startMinute: number;
+  endMinute: number;
+  room?: string;
+  periodLabel: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  teacherName: string;
+}
+
+export interface StudentMarkItem {
+  id: string;
+  assessmentId: string;
+  title: string;
+  examType: ExamType;
+  examDate: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  maxMarks: number;
+  passingMarks: number | null;
+  obtainedMarks: number | null;
+  isAbsent: boolean;
+  percent: number | null;
+  remarks?: string;
+}
+
+export interface StudentSubjectOption {
+  id: string;
+  name: string;
+  code: string;
+}
+
+export interface StudentSubjectAverage {
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  testsCount: number;
+  averagePercent: number;
+}
+
+export interface StudentMarkTrendPoint {
+  assessmentId: string;
+  title: string;
+  examDate: string;
+  subjectName: string;
+  percent: number;
+  obtainedMarks: number;
+  maxMarks: number;
+}
+
+export interface StudentMarksResponse extends PaginatedResponse<StudentMarkItem> {
+  summary: {
+    totalTests: number;
+    attendedTests: number;
+    averagePercent: number;
+    highestPercent: number;
+    subjectAverages: StudentSubjectAverage[];
+    trend: StudentMarkTrendPoint[];
+  };
+  subjects: StudentSubjectOption[];
+}
+
+export interface StudentMaterialItem {
+  id: string;
+  title: string;
+  description?: string;
+  materialType: MaterialType;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  teacherName: string;
+  externalUrl?: string;
+  fileName?: string;
+  mimeType?: string;
+  fileSizeBytes?: number;
+  contentText?: string;
+  downloadable: boolean;
+  createdAt: string;
+}
+
+export interface StudentMaterialsResponse extends PaginatedResponse<StudentMaterialItem> {
+  subjects: StudentSubjectOption[];
+}
+
+export interface StudentFeeSummary {
+  currency: string;
+  totalPayablePaise: number;
+  totalPaidPaise: number;
+  outstandingPaise: number;
+  overduePaise: number;
+  nextDueDate: string | null;
+  primaryUpiLink?: string;
+}
+
+export interface StudentFeeInstallment {
+  id: string;
+  sequenceNumber: number;
+  label: string;
+  dueDate: string;
+  amountPaise: number;
+  paidPaise: number;
+  remainingPaise: number;
+  status: InstallmentStatus;
+}
+
+export interface StudentFeeObligation {
+  id: string;
+  title: string;
+  sourceType: FeeSourceType;
+  paymentMode: FeeMode;
+  currency: string;
+  totalAmountPaise: number;
+  paidAmountPaise: number;
+  outstandingPaise: number;
+  overduePaise: number;
+  dueDate: string | null;
+  status: 'PENDING' | 'PARTIAL' | 'PAID' | 'OVERDUE' | 'CANCELLED';
+  upiLink?: string;
+  installments: StudentFeeInstallment[];
+  createdAt: string;
+}
+
+export interface StudentPaymentItem {
+  id: string;
+  studentFeeId: string;
+  entryType: PaymentEntryType;
+  amountPaise: number;
+  currency: string;
+  method: PaymentMethod;
+  receiptNumber: string;
+  paidAt: string;
+  notes?: string;
+  isReversed: boolean;
+}
+
+export interface StudentFeesResponse {
+  summary: StudentFeeSummary;
+  fees: StudentFeeObligation[];
+  payments: StudentPaymentItem[];
+}
+
+export interface StudentNotificationItem {
+  id: string;
+  type: StudentNotificationType;
+  title: string;
+  body: string;
+  referenceType?: 'STUDENT_FEE' | 'ASSESSMENT' | 'STUDY_MATERIAL' | 'TIMETABLE';
+  referenceId?: string;
+  upiLink?: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface StudentNotificationsResponse extends PaginatedResponse<StudentNotificationItem> {
+  unreadCount: number;
+}
+
+export interface StudentHomeData {
+  student: StudentProfileData['student'];
+  institute: StudentProfileData['institute'];
+  branch: StudentProfileData['branch'];
+  classBatch: StudentProfileData['classBatch'];
+  todayDayOfWeek: DayOfWeek;
+  todayTimetable: StudentTimetableItem[];
+  feeSummary: StudentFeeSummary;
+  marksSummary: {
+    averagePercent: number;
+    totalTests: number;
+  };
+  recentMarks: StudentMarkItem[];
+  recentMaterials: StudentMaterialItem[];
+  totalMaterialsCount: number;
+  unreadNotificationsCount: number;
+}
+
+export type ClassworkTaskType = 'CLASSWORK' | 'HOMEWORK';
+
+export interface StudentCalendarExam {
+  id: string;
+  title: string;
+  examType: ExamType;
+  examDate: string;
+  dateKey: string;
+  maxMarks: number;
+  passingMarks: number | null;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  remarks?: string;
+}
+
+export interface StudentCalendarTask {
+  id: string;
+  taskType: ClassworkTaskType;
+  title: string;
+  description?: string;
+  assignedDateKey: string;
+  dueDateKey?: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  teacherName: string;
+}
+
+export interface StudentCalendarResponse {
+  month: string;
+  summary: {
+    examsCount: number;
+    classworkCount: number;
+    homeworkCount: number;
+    scheduledDaysCount: number;
+  };
+  timetableByDay: Record<DayOfWeek, StudentTimetableItem[]>;
+  exams: StudentCalendarExam[];
+  tasks: StudentCalendarTask[];
+}
+
+// --- Parent Portal Types ---
+
+export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
+export type FeedbackCategory = 'ACADEMIC' | 'BEHAVIOR' | 'ATTENDANCE' | 'GENERAL';
+export type FeedbackSentiment = 'POSITIVE' | 'NEUTRAL' | 'NEEDS_ATTENTION';
+export type FeedbackVisibility = 'PARENT_ONLY' | 'PARENT_AND_STUDENT';
+export type ParentNotificationType =
+  | 'FEE_DUE'
+  | 'FEE_OVERDUE'
+  | 'ATTENDANCE_ABSENT'
+  | 'MARKS_PUBLISHED'
+  | 'FEEDBACK_ADDED'
+  | 'TIMETABLE_UPDATED';
+
+export interface ParentChildSummary {
+  id: string;
+  studentCode: string;
+  fullName: string;
+  enrollmentStatus: EnrollmentStatus;
+  relationship: string;
+  branchId: string;
+  branchName: string;
+  classBatchId: string | null;
+  classBatchName: string | null;
+}
+
+export interface ParentChildrenResponse {
+  unreadNotificationsCount: number;
+  children: ParentChildSummary[];
+}
+
+export interface ParentProfileData {
+  parent: {
+    id: string;
+    name: string;
+    loginId?: string;
+    email?: string;
+    phone?: string;
+    lastLoginAt: string | null;
+  };
+  institute: {
+    id: string;
+    name: string;
+    currency: string;
+    contactPhone?: string;
+    address?: string;
+  };
+  children: ParentChildSummary[];
+}
+
+export interface ParentAttendanceSummary {
+  present: number;
+  absent: number;
+  late: number;
+  excused: number;
+  totalMarked: number;
+  attendancePct: number;
+}
+
+export interface ParentAttendanceRecordItem {
+  id: string;
+  dateKey: string;
+  sessionDate: string;
+  status: AttendanceStatus;
+  remarks?: string;
+}
+
+export interface ParentReviewItem {
+  id: string;
+  category: FeedbackCategory;
+  sentiment: FeedbackSentiment;
+  title: string;
+  comment: string;
+  periodLabel?: string;
+  ratings?: {
+    discipline?: number;
+    participation?: number;
+    homework?: number;
+  };
+  visibility: FeedbackVisibility;
+  subjectId: string | null;
+  subjectName: string | null;
+  subjectCode: string | null;
+  authorName: string;
+  authorRole: 'OWNER' | 'TEACHER';
+  publishedAt: string;
+}
+
+export interface ParentReviewsResponse extends PaginatedResponse<ParentReviewItem> {
+  summary: {
+    totalReviews: number;
+    positiveCount: number;
+    needsAttentionCount: number;
+  };
+  subjects: StudentSubjectOption[];
+}
+
+export interface ParentChildHomeData {
+  student: StudentProfileData['student'];
+  relationship: string;
+  institute: StudentProfileData['institute'];
+  branch: StudentProfileData['branch'];
+  classBatch: StudentProfileData['classBatch'];
+  todayDateKey: string;
+  todayDayOfWeek: DayOfWeek;
+  todayAttendance: {
+    dateKey: string;
+    status: AttendanceStatus;
+    remarks?: string;
+  } | null;
+  attendanceSummary: ParentAttendanceSummary & { month: string };
+  todayTimetable: StudentTimetableItem[];
+  upcomingExam: {
+    id: string;
+    title: string;
+    examType: ExamType;
+    examDate: string;
+    dateKey: string;
+    maxMarks: number;
+    subjectName: string;
+  } | null;
+  feeSummary: StudentFeeSummary;
+  marksSummary: {
+    averagePercent: number;
+    totalTests: number;
+  };
+  recentMarks: StudentMarkItem[];
+  recentReviews: ParentReviewItem[];
+  unreadNotificationsCount: number;
+}
+
+export interface ParentCalendarResponse {
+  month: string;
+  summary: ParentAttendanceSummary & { examsCount: number };
+  attendanceRecords: ParentAttendanceRecordItem[];
+  exams: StudentCalendarExam[];
+  selectedDateDetail?: {
+    dateKey: string;
+    attendance: ParentAttendanceRecordItem | null;
+    exams: StudentCalendarExam[];
+  };
+}
+
+export interface ParentPaymentReceiptData {
+  id: string;
+  receiptNumber: string;
+  entryType: PaymentEntryType;
+  isReversed: boolean;
+  amountPaise: number;
+  currency: string;
+  method: PaymentMethod;
+  referenceNumber?: string;
+  paidAt: string;
+  notes?: string;
+  feeTitle: string;
+  installmentLabel: string | null;
+  institute: {
+    name: string;
+    address?: string;
+    contactPhone?: string;
+  };
+  branch: {
+    name: string;
+    code: string;
+    address: string;
+    city?: string;
+    phone?: string;
+  };
+  student: {
+    id: string;
+    studentCode: string;
+    fullName: string;
+    guardianName: string;
+    guardianPhone: string;
+  };
+  issuedAt: string;
+}
+
+export interface ParentNotificationItem {
+  id: string;
+  studentId: string;
+  studentName?: string;
+  studentCode?: string;
+  type: ParentNotificationType;
+  title: string;
+  body: string;
+  referenceType?: 'STUDENT_FEE' | 'ATTENDANCE' | 'ASSESSMENT' | 'FEEDBACK' | 'TIMETABLE';
+  referenceId?: string;
+  upiLink?: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface ParentNotificationsResponse extends PaginatedResponse<ParentNotificationItem> {
+  unreadCount: number;
 }

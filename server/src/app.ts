@@ -12,7 +12,9 @@ import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { feeRouter, studentFeeNestedRouter } from './modules/fees/fee.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { notificationRouter } from './modules/notifications/notification.routes.js';
+import { parentPortalRouter } from './modules/parent-portal/parent-portal.routes.js';
 import { paymentRouter } from './modules/payments/payment.routes.js';
+import { studentPortalRouter } from './modules/student-portal/student-portal.routes.js';
 import { studentRouter } from './modules/students/student.routes.js';
 import { subjectRouter } from './modules/subjects/subject.routes.js';
 import { teacherRouter } from './modules/teachers/teacher.routes.js';
@@ -61,6 +63,8 @@ export function createApp() {
   app.use('/api/v1/dashboard', dashboardRouter);
   app.use('/api/v1/students', studentFeeNestedRouter);
   app.use('/api/v1/students', studentRouter);
+  app.use('/api/v1/student', studentPortalRouter);
+  app.use('/api/v1/parent', parentPortalRouter);
   app.use('/api/v1/subjects', subjectRouter);
   app.use('/api/v1/classes', classRouter);
   app.use('/api/v1/teachers', teacherRouter);

@@ -87,6 +87,7 @@ export async function provisionOwnerAccount(input: ProvisionOwnerInput) {
           settings: {
             studentCodePrefix: 'KSPX',
             studentCodeNextSeq: 1,
+            parentCodeNextSeq: 1,
             duplicateMatchStrategy: 'CODE_OR_PHONE_NAME',
             upiMerchantVpa: getEnv().UPI_MERCHANT_VPA || undefined,
             upiMerchantName: input.instituteName.trim() || getEnv().UPI_MERCHANT_NAME,
@@ -171,12 +172,17 @@ export async function provisionOwnerAccount(input: ProvisionOwnerInput) {
   });
 }
 
-export async function loginWithPassword(email: string, password: string) {
-  const normalizedEmail = email.trim().toLowerCase();
-  const user = await UserModel.findOne({ email: normalizedEmail }).select('+passwordHash');
+export async function loginWithPassword(identifier: string, password: string) {
+  const trimmed = identifier.trim();
+  const isEmail = trimmed.includes('@');
+  const query = isEmail
+    ? { email: trimmed.toLowerCase() }
+    : { loginId: trimmed.toUpperCase() };
+
+  const user = await UserModel.findOne(query).select('+passwordHash');
 
   if (!user) {
-    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid login ID/email or password');
   }
 
   const valid = await argon2.verify(user.passwordHash, password);
@@ -189,7 +195,7 @@ export async function loginWithPassword(email: string, password: string) {
       targetType: 'User',
       targetId: user._id.toString()
     });
-    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid login ID/email or password');
   }
 
   if (user.status !== 'ACTIVE') {
@@ -249,6 +255,7 @@ export async function loginWithPassword(email: string, password: string) {
       id: user._id.toString(),
       name: user.name,
       email: user.email,
+       loginId: user.loginId,
       role: user.role,
       instituteId: user.instituteId ? user.instituteId.toString() : null,
       instituteName,
@@ -344,6 +351,7 @@ export async function rotateRefreshToken(rawRefreshToken: string) {
       id: user._id.toString(),
       name: user.name,
       email: user.email,
+      loginId: user.loginId,
       role: user.role,
       instituteId: user.instituteId ? user.instituteId.toString() : null,
       instituteName,
@@ -373,4 +381,98 @@ export async function logoutSession(params: {
       { $set: { revokedAt: new Date() } }
     );
   }
+}
+
+export async function changeUserPassword(params: {
+  userId: string;
+  currentPassword: string;
+  newPassword: string;
+}) {
+  if (params.currentPassword === params.newPassword) {
+    throw new AppError(
+      400,
+      'SAME_PASSWORD',
+      'New password must be different from your current password'
+    );
+  }
+
+  const user = await UserModel.findById(params.userId).select('+passwordHash');
+  if (!user || user.status !== 'ACTIVE') {
+    throw new AppError(401, 'ACCOUNT_INACTIVE', 'Account is inactive or no longer exists');
+  }
+
+  const valid = await argon2.verify(user.passwordHash, params.currentPassword);
+  if (!valid) {
+    throw new AppError(401, 'INVALID_CURRENT_PASSWORD', 'Current password is incorrect');
+  }
+
+  let instituteName: string | null = null;
+  let currency = getEnv().DEFAULT_CURRENCY;
+  if (user.instituteId) {
+    const institute = await InstituteModel.findById(user.instituteId).lean();
+    if (!institute || institute.status !== 'ACTIVE') {
+      throw new AppError(403, 'INSTITUTE_INACTIVE', 'Institute account is inactive');
+    }
+    instituteName = institute.name;
+    currency = institute.currency;
+  }
+
+  const nextHash = await argon2.hash(params.newPassword, { type: argon2.argon2id });
+  const refresh = generateRefreshToken();
+  const familyId = crypto.randomUUID();
+  const expiresAt = new Date(
+    Date.now() + getEnv().JWT_REFRESH_EXPIRES_DAYS * 24 * 60 * 60 * 1000
+  );
+
+  await runInTransaction(async (session) => {
+    user.passwordHash = nextHash;
+    user.mustChangePassword = false;
+    await user.save(session ? { session } : undefined);
+
+    await RefreshTokenModel.updateMany(
+      { userId: user._id, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date() } },
+      session ? { session } : undefined
+    );
+
+    await RefreshTokenModel.create(
+      [
+        {
+          userId: user._id,
+          familyId,
+          tokenHash: refresh.hash,
+          expiresAt
+        }
+      ],
+      session ? { session } : undefined
+    );
+
+    await recordAuditLog({
+      instituteId: user.instituteId ? user.instituteId.toString() : null,
+      actorUserId: user._id.toString(),
+      actorRole: user.role,
+      action: 'PASSWORD_CHANGED',
+      targetType: 'User',
+      targetId: user._id.toString(),
+      session
+    });
+  });
+
+  const accessToken = signAccessToken(user._id.toString());
+
+  return {
+    accessToken,
+    refreshToken: refresh.raw,
+    user: {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      loginId: user.loginId,
+      role: user.role,
+      instituteId: user.instituteId ? user.instituteId.toString() : null,
+      instituteName,
+      currency,
+      mustChangePassword: false
+    }
+  };
 }

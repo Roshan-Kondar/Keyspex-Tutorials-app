@@ -13,6 +13,8 @@ import { importRouter } from '../imports/import.routes.js';
 import {
   createStudent,
   getStudentDetail,
+  issueParentCredentials,
+  issueStudentCredentials,
   listStudents,
   updateStudent
 } from './student.service.js';
@@ -63,6 +65,10 @@ const updateStudentSchema = z.object({
   enrollmentStatus: z.enum(ENROLLMENT_STATUSES).optional(),
   admissionDate: z.coerce.date().optional(),
   notes: z.string().trim().max(1000).optional()
+});
+
+const issueCredentialsSchema = z.object({
+  sendVia: z.enum(['NONE', 'SMS', 'WHATSAPP']).optional().default('NONE')
 });
 
 export const studentRouter = Router();
@@ -126,5 +132,39 @@ studentRouter.patch(
       ...body
     });
     res.status(200).json({ success: true, data: updated });
+  }
+);
+
+studentRouter.post(
+  '/:studentId/credentials',
+  validateRequest({ params: studentParamsSchema, body: issueCredentialsSchema }),
+  async (req, res) => {
+    const auth = getOwnerAuth(req);
+    const params = getValidatedParams<z.infer<typeof studentParamsSchema>>(req);
+    const body = getValidatedBody<z.infer<typeof issueCredentialsSchema>>(req);
+    const data = await issueStudentCredentials({
+      instituteId: auth.instituteId,
+      actorUserId: auth.userId,
+      studentId: params.studentId,
+      sendVia: body.sendVia
+    });
+    res.status(200).json({ success: true, data });
+  }
+);
+
+studentRouter.post(
+  '/:studentId/parent-credentials',
+  validateRequest({ params: studentParamsSchema, body: issueCredentialsSchema }),
+  async (req, res) => {
+    const auth = getOwnerAuth(req);
+    const params = getValidatedParams<z.infer<typeof studentParamsSchema>>(req);
+    const body = getValidatedBody<z.infer<typeof issueCredentialsSchema>>(req);
+    const data = await issueParentCredentials({
+      instituteId: auth.instituteId,
+      actorUserId: auth.userId,
+      studentId: params.studentId,
+      sendVia: body.sendVia
+    });
+    res.status(200).json({ success: true, data });
   }
 );

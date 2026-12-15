@@ -217,7 +217,7 @@ export async function createTeacher(input: CreateTeacherInput) {
         id: profile._id.toString(),
         userId: user._id.toString(),
         name: user.name,
-        email: user.email,
+        email: user.email ?? normalizedEmail,
         phone: user.phone,
         qualification: profile.qualification,
         status: profile.status,
@@ -233,7 +233,7 @@ export async function createTeacher(input: CreateTeacherInput) {
       // Returned once at provisioning time; never persisted in plaintext or returned by GETs.
       // TODO — product decision required: teacher credential delivery method (SMS / invite link) per Context.md §14
       temporaryCredentialNotice: {
-        email: user.email,
+        email: user.email ?? normalizedEmail,
         temporaryPassword: rawTempPassword,
         mustChangePassword: true,
         deliveryTodo:

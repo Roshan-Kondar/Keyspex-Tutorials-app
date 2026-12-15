@@ -28,7 +28,9 @@ const envSchema = z.object({
   UPI_MERCHANT_NAME: z.string().default('Keyspex Tutorials'),
   NOTIFICATION_PROVIDER: z.enum(['stub', 'whatsapp', 'sms']).default('stub'),
   WHATSAPP_API_KEY: z.string().default(''),
-  SMS_API_KEY: z.string().default('')
+  SMS_API_KEY: z.string().default(''),
+  STORAGE_PROVIDER: z.enum(['local', 's3']).default('local'),
+  LOCAL_UPLOAD_DIR: z.string().min(1).default('./storage/uploads')
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

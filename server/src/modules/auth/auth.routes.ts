@@ -9,11 +9,22 @@ import { BranchModel } from '../../models/Branch.js';
 import { InstituteModel } from '../../models/Institute.js';
 import { UserModel } from '../../models/User.js';
 import { recordAuditLog } from '../audit/audit.service.js';
-import { loginWithPassword, logoutSession, rotateRefreshToken } from './auth.service.js';
+import { loginWithPassword, changeUserPassword, logoutSession, rotateRefreshToken } from './auth.service.js';
 
-const loginSchema = z.object({
-  email: z.email(),
-  password: z.string().min(1).max(128)
+const loginSchema = z
+  .object({
+    identifier: z.string().trim().min(2).max(254).optional(),
+    email: z.email().optional(),
+    password: z.string().min(1).max(128)
+  })
+  .refine((data) => Boolean(data.identifier || data.email), {
+    message: 'Login ID or email is required',
+    path: ['identifier']
+  });
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8).max(128)
 });
 
 const refreshSchema = z.object({
@@ -62,7 +73,24 @@ authRouter.post(
   validateRequest({ body: loginSchema }),
   async (req, res) => {
     const body = getValidatedBody<z.infer<typeof loginSchema>>(req);
-    const result = await loginWithPassword(body.email, body.password);
+    const identifier = body.identifier ?? body.email!;
+    const result = await loginWithPassword(identifier, body.password);
+    res.status(200).json({ success: true, data: result });
+  }
+);
+
+authRouter.post(
+  '/change-password',
+  authenticate,
+  authRateLimiter,
+  validateRequest({ body: changePasswordSchema }),
+  async (req, res) => {
+    const body = getValidatedBody<z.infer<typeof changePasswordSchema>>(req);
+    const result = await changeUserPassword({
+      userId: req.auth!.userId,
+      currentPassword: body.currentPassword,
+      newPassword: body.newPassword
+    });
     res.status(200).json({ success: true, data: result });
   }
 );
@@ -109,7 +137,7 @@ ownerRouter.get('/profile', async (req, res) => {
       owner: {
         id: user._id.toString(),
         name: user.name,
-        email: user.email,
+        email: user.email ??'',
         phone: user.phone,
         role: user.role,
         lastLoginAt: user.lastLoginAt

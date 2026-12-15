@@ -3,7 +3,13 @@ import {
   normalizeServerApiUrl,
   resolveApiBaseUrlFromContext
 } from '../src/lib/resolveApiUrl';
-import { useAuthStore } from '../src/store/authStore';
+import {
+  getPortalHomeRoute,
+  isPortalRoleSupported,
+  resolveActiveChild,
+  useAuthStore
+} from '../src/store/authStore';
+import type { ParentChildSummary } from '../src/types/api';
 import { Brand, Palette } from '../src/theme/tokens';
 import {
   formatDateShort,
@@ -123,5 +129,63 @@ describe('Mobile Core — Theme, Formatting, URL Resolution & Session State', ()
     store.clearSession();
     expect(useAuthStore.getState().selectedBranchId).toBe('ALL');
     expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it('routes OWNER, STUDENT, and PARENT cleanly and resolves linked children', () => {
+    expect(isPortalRoleSupported('OWNER')).toBe(true);
+    expect(isPortalRoleSupported('STUDENT')).toBe(true);
+    expect(isPortalRoleSupported('PARENT')).toBe(true);
+    expect(isPortalRoleSupported('TEACHER')).toBe(false);
+
+    expect(getPortalHomeRoute('OWNER')).toBe('/(owner)/(tabs)');
+    expect(getPortalHomeRoute('STUDENT')).toBe('/(student)/(tabs)');
+    expect(getPortalHomeRoute('PARENT')).toBe('/(parent)/(tabs)');
+
+    const store = useAuthStore.getState();
+    store.clearSession();
+    store.setSession({
+      id: 'par-1',
+      name: 'Rajesh Sharma',
+      loginId: 'KSPX-P-0001',
+      role: 'PARENT',
+      instituteId: 'inst-1',
+      instituteName: 'Keyspex Tutorials',
+      currency: 'INR',
+      mustChangePassword: false
+    });
+    store.setSelectedChildId('child-2');
+    expect(useAuthStore.getState().selectedChildId).toBe('child-2');
+    useAuthStore.getState().clearSession();
+    expect(useAuthStore.getState().selectedChildId).toBeNull();
+
+    const children: ParentChildSummary[] = [
+      {
+        id: 'c1',
+        studentCode: 'KSPX-0001',
+        fullName: 'Aarav',
+        enrollmentStatus: 'INACTIVE',
+        relationship: 'Father',
+        branchId: 'b1',
+        branchName: 'Main',
+        classBatchId: 'cb1',
+        classBatchName: 'Batch A'
+      },
+      {
+        id: 'c2',
+        studentCode: 'KSPX-0002',
+        fullName: 'Ananya',
+        enrollmentStatus: 'ACTIVE',
+        relationship: 'Father',
+        branchId: 'b1',
+        branchName: 'Main',
+        classBatchId: 'cb2',
+        classBatchName: 'Batch B'
+      }
+    ];
+
+    expect(resolveActiveChild([], null)).toBeNull();
+    expect(resolveActiveChild(children, null)?.id).toBe('c2');
+    expect(resolveActiveChild(children, 'c1')?.id).toBe('c1');
+    expect(resolveActiveChild(children, 'missing')?.id).toBe('c2');
   });
 });

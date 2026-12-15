@@ -1,5 +1,32 @@
 import { create } from 'zustand';
-import type { AuthUser } from '@/types/api';
+import type { AuthUser, ParentChildSummary, Role } from '@/types/api';
+
+export type PortalHomeRoute =
+  | '/(owner)/(tabs)'
+  | '/(student)/(tabs)'
+  | '/(parent)/(tabs)';
+
+export function isPortalRoleSupported(role: Role): boolean {
+  return role === 'OWNER' || role === 'STUDENT' || role === 'PARENT';
+}
+
+export function getPortalHomeRoute(role: Role): PortalHomeRoute {
+  if (role === 'OWNER') return '/(owner)/(tabs)';
+  if (role === 'PARENT') return '/(parent)/(tabs)';
+  return '/(student)/(tabs)';
+}
+
+export function resolveActiveChild(
+  children: ParentChildSummary[],
+  selectedChildId: string | null
+): ParentChildSummary | null {
+  if (children.length === 0) return null;
+  if (selectedChildId) {
+    const matched = children.find((c) => c.id === selectedChildId);
+    if (matched) return matched;
+  }
+  return children.find((c) => c.enrollmentStatus === 'ACTIVE') ?? children[0] ?? null;
+}
 
 export type DateRangePreset = '7D' | '30D' | '90D' | 'THIS_MONTH';
 
@@ -8,11 +35,13 @@ interface AuthState {
   isAuthenticated: boolean;
   user: AuthUser | null;
   selectedBranchId: string | 'ALL';
+  selectedChildId: string | null;
   datePreset: DateRangePreset;
   setSession: (user: AuthUser) => void;
   clearSession: () => void;
   setInitialized: (initialized: boolean) => void;
   setSelectedBranchId: (branchId: string | 'ALL') => void;
+  setSelectedChildId: (childId: string | null) => void;
   setDatePreset: (preset: DateRangePreset) => void;
 }
 
@@ -25,6 +54,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isAuthenticated: false,
   user: null,
   selectedBranchId: 'ALL',
+  selectedChildId: null,
   datePreset: '30D',
   setSession: (user) =>
     set({
@@ -37,9 +67,11 @@ export const useAuthStore = create<AuthState>((set) => ({
       initialized: true,
       isAuthenticated: false,
       user: null,
-      selectedBranchId: 'ALL'
+      selectedBranchId: 'ALL',
+      selectedChildId: null
     }),
   setInitialized: (initialized) => set({ initialized }),
   setSelectedBranchId: (selectedBranchId) => set({ selectedBranchId }),
+  setSelectedChildId: (selectedChildId) => set({ selectedChildId }),
   setDatePreset: (datePreset) => set({ datePreset })
 }));

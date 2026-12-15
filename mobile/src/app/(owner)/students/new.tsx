@@ -160,7 +160,7 @@ export default function AddStudentScreen() {
                 required
                 value={value}
                 onChangeText={onChange}
-                placeholder="Aarav Deshmukh"
+                placeholder="Student full name"
                 error={errors.fullName?.message}
               />
             )}
@@ -190,7 +190,7 @@ export default function AddStudentScreen() {
                 value={value}
                 onChangeText={onChange}
                 keyboardType="phone-pad"
-                placeholder="+919800000001"
+                placeholder="+91 XXXXX XXXXX"
                 error={errors.phone?.message}
               />
             )}
@@ -205,7 +205,7 @@ export default function AddStudentScreen() {
                 onChangeText={onChange}
                 keyboardType="email-address"
                 autoCapitalize="none"
-                placeholder="student@example.com"
+                placeholder="student@institute.com"
                 error={errors.email?.message}
               />
             )}
@@ -223,7 +223,7 @@ export default function AddStudentScreen() {
                 required
                 value={value}
                 onChangeText={onChange}
-                placeholder="Sunil Deshmukh"
+                placeholder="Guardian full name"
                 error={errors.guardianName?.message}
               />
             )}
@@ -238,7 +238,7 @@ export default function AddStudentScreen() {
                 value={value}
                 onChangeText={onChange}
                 keyboardType="phone-pad"
-                placeholder="+919800000002"
+                placeholder="+91 XXXXX XXXXX"
                 error={errors.guardianPhone?.message}
               />
             )}

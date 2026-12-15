@@ -24,11 +24,11 @@ import {
 } from '@/lib/apiClient';
 import { credentialStorage } from '@/lib/storage';
 import { ownerApi } from '@/services/ownerApi';
-import { useAuthStore } from '@/store/authStore';
+import { getPortalHomeRoute, isPortalRoleSupported, useAuthStore } from '@/store/authStore';
 import { Brand, Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 
 const loginSchema = z.object({
-  email: z.string().trim().pipe(z.email('Enter a valid Owner email address')),
+  identifier: z.string().trim().min(2, 'Enter your Login ID or Email'),
   password: z.string().min(1, 'Password is required')
 });
 
@@ -49,12 +49,22 @@ export default function OwnerLoginScreen() {
     formState: { errors, isSubmitting }
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: '', password: '' }
+    defaultValues: { identifier: '', password: '' }
   });
 
-  const fillDevCredentials = () => {
-    setValue('email', 'owner@keyspex.local', { shouldValidate: true });
+  const fillOwnerCredentials = () => {
+    setValue('identifier', 'owner@keyspex.local', { shouldValidate: true });
     setValue('password', 'OwnerStrongPass!2026', { shouldValidate: true });
+  };
+
+  const fillStudentCredentials = () => {
+    setValue('identifier', 'KSPX-0001', { shouldValidate: true });
+    setValue('password', 'StudentPass!2026', { shouldValidate: true });
+  };
+
+  const fillParentCredentials = () => {
+    setValue('identifier', 'KSPX-P-0001', { shouldValidate: true });
+    setValue('password', 'ParentPass!2026', { shouldValidate: true });
   };
 
   const applyAndTestServer = async () => {
@@ -76,51 +86,60 @@ export default function OwnerLoginScreen() {
       setApiBaseUrl(serverUrlInput);
     }
     try {
-      const result = await ownerApi.login(values.email.trim(), values.password);
-      if (result.user.role !== 'OWNER') {
+      const result = await ownerApi.login(values.identifier.trim(), values.password);
+      if (!isPortalRoleSupported(result.user.role)) {
         setServerError(
-          `Signed in as ${result.user.role}. Only the Class Owner workspace is enabled in this release.`
+          `Signed in as ${result.user.role}. Only Class Owner, Student, and Parent portals are enabled in this release.`
         );
         return;
       }
       await credentialStorage.saveTokens(result.accessToken, result.refreshToken);
       setSession(result.user);
-      router.replace('/(owner)/(tabs)');
+
+      if (result.user.mustChangePassword) {
+        router.replace('/(auth)/change-password');
+        return;
+      }
+
+      router.replace(getPortalHomeRoute(result.user.role));
     } catch (err) {
       setServerError(getErrorMessage(err, 'Unable to sign in'));
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <View pointerEvents="none" style={styles.decorLayer}>
+        <View style={styles.topDecorCircleBlue} />
+        <View style={styles.topDecorCircleOrange} />
+      </View>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          style={styles.flex}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.topDecorCircleBlue} />
-          <View style={styles.topDecorCircleOrange} />
-
-          <View style={styles.brandHeader}>
-            <View style={styles.logoBadge}>
-              <GraduationCap size={30} color={Palette.white} />
+          <View style={styles.innerColumn}>
+            <View style={styles.brandHeader}>
+              <View style={styles.logoBadge}>
+                <GraduationCap size={30} color={Palette.white} />
+              </View>
+              <Text style={styles.brandTitle}>{Brand.name}</Text>
+              <Text style={styles.brandSubtitle}>{Brand.tagline}</Text>
             </View>
-            <Text style={styles.brandTitle}>{Brand.name}</Text>
-            <Text style={styles.brandSubtitle}>{Brand.tagline}</Text>
-          </View>
 
-          <GlassCard style={styles.formCard}>
+            <GlassCard style={styles.formCard}>
             <View style={styles.cardHeader}>
               <View style={styles.rolePill}>
                 <ShieldCheck size={14} color={Palette.primaryBlue} />
-                <Text style={styles.rolePillText}>Class Owner Portal</Text>
+                <Text style={styles.rolePillText}>Keyspex Portal</Text>
               </View>
-              <Text style={styles.cardTitle}>Sign in to your institute</Text>
+              <Text style={styles.cardTitle}>Sign in to Keyspex</Text>
               <Text style={styles.cardSubtitle}>
-                Use the Owner credentials provisioned by your Super Admin.
+                Use your Owner Email, Student ID (KSPX-0001), or Parent ID (KSPX-P-0001).
               </Text>
             </View>
 
@@ -133,19 +152,18 @@ export default function OwnerLoginScreen() {
             <View style={styles.fields}>
               <Controller
                 control={control}
-                name="email"
+                name="identifier"
                 render={({ field: { value, onChange, onBlur } }) => (
                   <FormField
-                    label="Owner Email"
+                    label="Login ID or Email"
                     required
                     value={value}
                     onChangeText={onChange}
                     onBlur={onBlur}
-                    placeholder="owner@keyspex.local"
-                    keyboardType="email-address"
+                    placeholder="KSPX-0001 or owner@keyspex.local"
                     autoCapitalize="none"
                     autoCorrect={false}
-                    error={errors.email?.message}
+                    error={errors.identifier?.message}
                   />
                 )}
               />
@@ -180,21 +198,38 @@ export default function OwnerLoginScreen() {
             {__DEV__ ? (
               <View style={styles.devCredBox} testID="dev-credentials-card">
                 <View style={styles.devCredHeader}>
-                  <Text style={styles.devCredTitle}>Testing & Development Credentials</Text>
+                  <Text style={styles.devCredTitle}>Default Login Credentials</Text>
                   <Text style={styles.devCredBadge}>DEV ONLY</Text>
                 </View>
                 <Text style={styles.devCredLine}>
-                  ID: <Text style={styles.devCredMono}>owner@keyspex.local</Text>
+                  Owner: <Text style={styles.devCredMono}>owner@keyspex.local / OwnerStrongPass!2026</Text>
                 </Text>
                 <Text style={styles.devCredLine}>
-                  Password: <Text style={styles.devCredMono}>OwnerStrongPass!2026</Text>
+                  Student: <Text style={styles.devCredMono}>KSPX-0001 / StudentPass!2026</Text>
                 </Text>
-                <AppButton
-                  label="Fill Test Credentials"
-                  variant="secondary"
-                  onPress={fillDevCredentials}
-                  style={styles.fillBtn}
-                />
+                <Text style={styles.devCredLine}>
+                  Parent: <Text style={styles.devCredMono}>KSPX-P-0001 / ParentPass!2026</Text>
+                </Text>
+                <View style={styles.devBtnRow}>
+                  <AppButton
+                    label="Owner"
+                    variant="secondary"
+                    onPress={fillOwnerCredentials}
+                    style={[styles.fillBtn, styles.flexBtn]}
+                  />
+                  <AppButton
+                    label="Student"
+                    variant="secondary"
+                    onPress={fillStudentCredentials}
+                    style={[styles.fillBtn, styles.flexBtn]}
+                  />
+                  <AppButton
+                    label="Parent"
+                    variant="secondary"
+                    onPress={fillParentCredentials}
+                    style={[styles.fillBtn, styles.flexBtn]}
+                  />
+                </View>
 
                 <View style={styles.devServerBlock}>
                   <FormField
@@ -226,12 +261,13 @@ export default function OwnerLoginScreen() {
                 </View>
               </View>
             ) : null}
-          </GlassCard>
+            </GlassCard>
 
-          <View style={styles.footerNote}>
-            <Text style={styles.footerText}>
-              Credentials are stored securely via platform Keychain / Keystore.
-            </Text>
+            <View style={styles.footerNote}>
+              <Text style={styles.footerText}>
+                Credentials are stored securely via platform Keychain / Keystore.
+              </Text>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -245,16 +281,26 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.background
   },
   flex: {
-    flex: 1
+    flex: 1,
+    width: '100%'
+  },
+  decorLayer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    overflow: 'hidden'
   },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    padding: Spacing.xl,
-    gap: Spacing.xl,
-    maxWidth: 480,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.xl
+  },
+  innerColumn: {
     width: '100%',
-    alignSelf: 'center'
+    gap: Spacing.lg
   },
   topDecorCircleBlue: {
     position: 'absolute',
@@ -386,7 +432,17 @@ const styles = StyleSheet.create({
   },
   fillBtn: {
     marginTop: Spacing.xs,
-    minHeight: 38
+    minHeight: 40,
+    paddingHorizontal: Spacing.sm
+  },
+  devBtnRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm
+  },
+  flexBtn: {
+    flex: 1,
+    minWidth: 88
   },
   devServerBlock: {
     marginTop: Spacing.sm,

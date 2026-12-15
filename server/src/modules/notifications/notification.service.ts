@@ -1,11 +1,15 @@
 import { getEnv } from '../../config/env.js';
 import { assertValidObjectId } from '../../middleware/authorize.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import { GuardianLinkModel } from '../../models/GuardianLink.js';
 import { InstituteModel } from '../../models/Institute.js';
 import { NotificationLogModel } from '../../models/NotificationLog.js';
+import { ParentNotificationModel } from '../../models/ParentNotification.js';
 import { StudentModel } from '../../models/Student.js';
 import { StudentFeeModel } from '../../models/StudentFee.js';
 import { formatCurrencyFromPaise } from '../../utils/money.js';
+import { InstallmentModel } from '../../models/Installment.js';
+import { StudentNotificationModel } from '../../models/StudentNotification.js';
 import { recordAuditLog } from '../audit/audit.service.js';
 import { resolveNotificationProvider } from './notification.provider.js';
 
@@ -189,7 +193,92 @@ export class PaymentReminderJob {
         });
       }
     }
+    
+    if (
+      (params.recipientTargets.includes('STUDENT') ||
+        params.recipientTargets.includes('GUARDIAN')) &&
+      !student.notificationOptOut
+    ) {
+      const now = new Date();
+      const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      const hasOverdueInstallment =
+        fee.paymentMode === 'INSTALLMENT'
+          ? Boolean(
+              await InstallmentModel.exists({
+                studentFeeId: fee._id,
+                status: { $in: ['PENDING', 'PARTIAL'] },
+                dueDate: { $lt: now }
+              })
+            )
+          : Boolean(fee.dueDate && fee.dueDate.getTime() < now.getTime());
 
+      const formattedDue = formatCurrencyFromPaise(outstandingPaise, fee.currency);
+      const alertType = hasOverdueInstallment ? ('FEE_OVERDUE' as const) : ('FEE_DUE' as const);
+      const alertTitle = hasOverdueInstallment
+        ? `Overdue Fee: ${fee.title}`
+        : `Fee Due: ${fee.title}`;
+
+      if (params.recipientTargets.includes('STUDENT')) {
+        const existingStudentAlertToday = await StudentNotificationModel.exists({
+          instituteId: params.instituteId,
+          studentId: student._id,
+          referenceType: 'STUDENT_FEE',
+          referenceId: fee._id.toString(),
+          createdAt: { $gte: dayStart }
+        });
+
+        if (!existingStudentAlertToday) {
+          await StudentNotificationModel.create({
+            instituteId: params.instituteId,
+            branchId: fee.branchId,
+            studentId: student._id,
+            type: alertType,
+            title: alertTitle,
+            body: `Balance of ${formattedDue} is pending for ${fee.title}.${upiLink ? ' Tap to pay via UPI.' : ''}`,
+            referenceType: 'STUDENT_FEE',
+            referenceId: fee._id.toString(),
+            upiLink
+          });
+        }
+      }
+
+      if (params.recipientTargets.includes('GUARDIAN')) {
+        const activeLinks = await GuardianLinkModel.find({
+          instituteId: params.instituteId,
+          studentId: student._id,
+          status: 'ACTIVE'
+        })
+          .select('parentUserId')
+          .lean();
+
+        for (const link of activeLinks) {
+          const existingParentAlertToday = await ParentNotificationModel.exists({
+            instituteId: params.instituteId,
+            parentUserId: link.parentUserId,
+            studentId: student._id,
+            referenceType: 'STUDENT_FEE',
+            referenceId: fee._id.toString(),
+            createdAt: { $gte: dayStart }
+          });
+
+          if (!existingParentAlertToday) {
+            await ParentNotificationModel.create({
+              instituteId: params.instituteId,
+              branchId: fee.branchId,
+              parentUserId: link.parentUserId,
+              studentId: student._id,
+              type: alertType,
+              title: `${student.fullName}: ${alertTitle}`,
+              body: `Balance of ${formattedDue} is pending for ${fee.title}.${upiLink ? ' Tap to pay via UPI.' : ''}`,
+              referenceType: 'STUDENT_FEE',
+              referenceId: fee._id.toString(),
+              upiLink
+            });
+          }
+        }
+      }
+    }
+    
     await recordAuditLog({
       instituteId: params.instituteId,
       branchId: fee.branchId.toString(),

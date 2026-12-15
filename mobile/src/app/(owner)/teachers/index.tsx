@@ -111,7 +111,7 @@ export default function TeachersScreen() {
                   required
                   value={value}
                   onChangeText={onChange}
-                  placeholder="Prof. Vikram Kulkarni"
+                  placeholder="Teacher full name"
                   error={errors.name?.message}
                 />
               )}
@@ -127,7 +127,7 @@ export default function TeachersScreen() {
                   onChangeText={onChange}
                   autoCapitalize="none"
                   keyboardType="email-address"
-                  placeholder="vikram@keyspex.local"
+                  placeholder="teacher@institute.com"
                   error={errors.email?.message}
                 />
               )}
@@ -141,7 +141,7 @@ export default function TeachersScreen() {
                   value={value}
                   onChangeText={onChange}
                   keyboardType="phone-pad"
-                  placeholder="+919822001122"
+                  placeholder="+91 XXXXX XXXXX"
                 />
               )}
             />

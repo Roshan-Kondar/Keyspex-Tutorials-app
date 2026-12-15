@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { useAuthStore } from '@/store/authStore';
+import { getPortalHomeRoute, isPortalRoleSupported, useAuthStore } from '@/store/authStore';
 import { Brand, Palette, Spacing, Typography } from '@/theme/tokens';
 
 export default function IndexGate() {
@@ -19,8 +19,12 @@ export default function IndexGate() {
     );
   }
 
-  if (isAuthenticated && user?.role === 'OWNER') {
-    return <Redirect href="/(owner)/(tabs)" />;
+  if (isAuthenticated && user?.mustChangePassword) {
+    return <Redirect href="/(auth)/change-password" />;
+  }
+
+  if (isAuthenticated && user && isPortalRoleSupported(user.role)) {
+    return <Redirect href={getPortalHomeRoute(user.role)} />;
   }
 
   return <Redirect href="/(auth)/login" />;

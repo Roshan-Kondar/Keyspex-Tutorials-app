@@ -1,700 +1,412 @@
 # KeySpex Tutorials — Project Context
 
-> **Purpose:** A compact, implementation-ready source of truth for AI coding agents and developers working on KeySpex Tutorials.  
-> **Current development focus:** Class Owner experience only. The other roles are part of the product architecture and roadmap, but must not be implemented unless explicitly requested.
-
-## 1. Product Overview
-
-**Product name:** KeySpex Tutorials  
-**Product type:** Coaching-class / institute management mobile application  
-**Primary platform:** iOS and Android  
-**Client:** Expo + React Native + TypeScript  
-**Backend:** Node.js + Express.js  
-**Database:** MongoDB Atlas  
-**Visual identity:** Blue, white and orange  
-**Core design direction:** Clean minimalism with restrained glassmorphism and subtle, smooth animations.
-
-KeySpex Tutorials is one mobile application with role-based experiences for four user types:
-
-1. **Class Owner** — manages branches, students, teachers, classes/batches, timetables, fees, revenue and institute analytics.
-2. **Teacher** — views assigned subjects/classes, tracks student progress, records test marks, views teaching schedules and shares learning material.
-3. **Student** — views timetable, marks/progress, learning material and fee notifications.
-4. **Parent** — views their linked student's academic information and fee notifications.
-
-The product must support one Owner managing **multiple branches** under the same institute/account. Data and reporting must be branch-aware.
-
-### Current scope boundary
-
-Build and refine the **Owner module first**. Keep the codebase and data model ready for the future Teacher, Student and Parent modules, but do not spend time implementing their dashboards or workflows now.
-
-Do not invent unspecified product rules. Where a decision is missing, use a configurable design or mark it as `TODO — product decision required`.
-
-## 2. Confirmed Product Decisions
-
-| Area | Decision |
-|---|---|
-| Application structure | One app with role-based dashboards |
-| Backend | Node.js + Express.js |
-| Database | MongoDB Atlas |
-| Owner account provisioning | Super Admin creates Owner accounts |
-| Institute structure | One Owner can manage multiple branches |
-| Fees | Support both standard course fees and student-specific custom fees |
-| Payment modes | Full one-time payment or partial/installment payment |
-| WhatsApp | Provider undecided; prepare an integration boundary |
-| Student import | Support template-based upload and flexible column mapping |
-| Owner dashboard | Revenue, pending fees, students, analytics, quick actions and recent activity |
-| Visuals | Clean, minimal, responsive, lightly animated |
-
-## 3. Recommended Technical Architecture
-
-Use a modular client/server architecture with clear separation of UI, business logic, persistence and external services.
-
-### Mobile application
-
-- Expo + React Native + TypeScript.
-- Expo Router for file-based navigation and route groups.
-- React Native StyleSheet or a consistent styling system. Choose one primary approach and avoid mixing styling conventions without a reason.
-- Reusable design tokens and UI components.
-- TanStack Query (or an equivalent server-state library) for API data, caching and mutations.
-- Zustand or React Context for small amounts of app/session state; do not duplicate server data in global state.
-- React Hook Form + Zod for forms and validation where appropriate.
-- Lucide React Native for consistent icons.
-- Use a chart library compatible with the selected Expo SDK for analytics.
-- Use Expo-supported secure storage for session credentials; never store secrets in plain AsyncStorage.
-
-### Backend
-
-- Node.js + Express.js + TypeScript.
-- MongoDB Atlas with Mongoose (or an explicitly chosen equivalent ODM).
-- REST API with versioned routes, e.g. `/api/v1/...`.
-- Centralized authentication, authorization, validation, error handling and logging middleware.
-- Environment-based configuration; validate required environment variables at startup.
-- Keep controllers thin. Put business rules in services and database access in repositories/models where useful.
-- Use transactions for multi-document financial or import operations when supported by the selected MongoDB deployment.
-
-### High-level request flow
-
-`Expo App → API client → Express routes → middleware → controllers → services → MongoDB`
-
-External integrations (SMS, WhatsApp, file storage, payment provider) must sit behind service/provider interfaces. Do not couple core business logic directly to a vendor SDK.
-
-### Suggested repository layout
-
-```text
-keyspex-tutorials/
-├── mobile/
-│   ├── app/
-│   │   ├── (auth)/
-│   │   ├── (owner)/
-│   │   └── _layout.tsx
-│   ├── src/
-│   │   ├── components/
-│   │   ├── features/
-│   │   │   ├── dashboard/
-│   │   │   ├── branches/
-│   │   │   ├── students/
-│   │   │   ├── teachers/
-│   │   │   ├── classes/
-│   │   │   ├── timetable/
-│   │   │   ├── fees/
-│   │   │   └── analytics/
-│   │   ├── hooks/
-│   │   ├── lib/
-│   │   ├── services/
-│   │   ├── store/
-│   │   ├── theme/
-│   │   ├── types/
-│   │   └── utils/
-│   ├── assets/
-│   └── package.json
-├── server/
-│   ├── src/
-│   │   ├── config/
-│   │   ├── middleware/
-│   │   ├── modules/
-│   │   │   ├── auth/
-│   │   │   ├── owners/
-│   │   │   ├── branches/
-│   │   │   ├── students/
-│   │   │   ├── teachers/
-│   │   │   ├── subjects/
-│   │   │   ├── classes/
-│   │   │   ├── timetable/
-│   │   │   ├── fees/
-│   │   │   ├── payments/
-│   │   │   ├── imports/
-│   │   │   ├── analytics/
-│   │   │   └── notifications/
-│   │   ├── services/
-│   │   ├── utils/
-│   │   ├── app.ts
-│   │   └── server.ts
-│   └── package.json
-├── docs/
-│   └── API.md
-├── .env.example
-└── README.md
-```
-
-Treat this as a suggested structure, not a reason to restructure an existing working project unnecessarily. Inspect the current repository before creating, moving or replacing files.
-
-## 4. Roles, Authentication and Access Control
-
-### Roles
-
-Use explicit roles: `SUPER_ADMIN`, `OWNER`, `TEACHER`, `STUDENT`, `PARENT`.
-
-- Super Admin provisions Owner accounts.
-- Owners must not be able to create other Owner or Super Admin accounts.
-- Owner accounts can manage multiple branches belonging to their institute.
-- Future Teacher accounts are created by an Owner and receive only the subjects/classes assigned to them.
-- Student and Parent accounts are provisioned or linked through an approved Owner workflow; exact delivery and recovery flows remain to be finalized.
-
-### Authorization requirements
-
-- Authentication identifies the user; authorization checks role and resource ownership.
-- Every Owner request must be scoped to the authenticated Owner's institute.
-- Every branch-scoped request must verify that the branch belongs to that institute.
-- Never trust `ownerId`, `instituteId`, `branchId`, role or permissions supplied by the client without server-side verification.
-- Enforce authorization in the backend, not only by hiding mobile UI elements.
-- Keep role-specific route groups and navigation guards in the app.
-- Plan for refresh-token/session expiry and secure logout.
-- Passwords must be hashed with a modern password-hashing algorithm; never store plaintext passwords.
-- Do not expose credentials in logs, API responses or imported/exported files.
-
-## 5. Owner Module — Functional Requirements
-
-### 5.1 Owner dashboard
-
-The first screen should provide a useful operational overview, not a crowded analytics wall.
-
-Display, subject to available data:
-
-- Total active students.
-- Total teachers.
-- Total branches.
-- Fees collected for the selected period.
-- Outstanding / overdue fees.
-- Collection summary and recent payments.
-- Upcoming fee dues.
-- Recent activity.
-- Quick actions: Add Student, Import Students, Add Teacher, Manage Fees, Timetable and View Analytics.
-
-Dashboard data must respect the selected branch and date filters. Provide an **All Branches** view and individual branch selection. Clearly label the active filter and date range. Avoid showing fabricated sample metrics in production.
-
-### 5.2 Branch management
-
-Owners can manage multiple branches.
-
-Expected capabilities:
-
-- Create, view, edit and deactivate a branch.
-- Store branch name, address/contact details and status.
-- Assign students, teachers, classes/batches and timetable entries to a branch.
-- Filter dashboard, fees, students and analytics by branch.
-- Prevent records from being accidentally exposed across branches.
-- Preserve historical financial and academic records when a branch is deactivated.
-
-Branch deletion policy and whether students can transfer between branches are not yet specified. Prefer archive/deactivation over destructive deletion.
-
-### 5.3 Student management
-
-Owners can:
-
-- Add a student manually.
-- View, search, filter and edit student records.
-- Assign each student to a branch and class/batch.
-- Record guardian/parent contact details.
-- See the student's fee plan, total payable, amount paid and outstanding balance.
-- View payment history and relevant academic/class information when available.
-
-Suggested student fields (final required fields must be confirmed before enforcing them):
-
-- Student name and unique institute-level student code.
-- Contact number and optional email.
-- Parent/guardian name and contact number.
-- Branch, class/batch and enrollment status.
-- Admission/enrollment date.
-- Fee-plan reference or custom fee configuration.
-- Optional notes and metadata.
-
-Do not assume a student's phone number is globally unique. Define uniqueness rules at the institute level and handle duplicate detection during import.
-
-### 5.4 Excel/CSV bulk student import
-
-Support both import modes:
-
-**Mode A — Template-based import**
-- Owner downloads a predefined Excel/CSV template.
-- Template contains documented column names and an example row.
-- Owner fills it and uploads the file.
-
-**Mode B — Flexible column mapping**
-- Owner uploads a supported spreadsheet.
-- App previews detected columns and lets the Owner map source columns to application fields.
-- Show required/missing fields and validation issues before committing.
-
-**Required import workflow**
-
-1. Select target branch and, where appropriate, default class/batch.
-2. Upload a supported file.
-3. Parse and validate the file on the server.
-4. Show a preview with valid rows, invalid rows and possible duplicates.
-5. Let the Owner resolve supported mapping or row-level issues.
-6. Require explicit confirmation before importing.
-7. Import valid records safely; do not silently discard invalid rows.
-8. Return a summary: created, skipped, updated (only if update mode is explicitly selected), duplicate and failed counts.
-9. Provide row-level error details and a downloadable error report where practical.
-
-Security and reliability:
-- Validate file type, size, headers, row count and cell values.
-- Treat spreadsheet contents as untrusted input.
-- Protect against formula injection in exported error/report files.
-- Never import arbitrary roles, account permissions or internal database IDs from a spreadsheet.
-- Use an import batch/job ID and an audit record.
-- Avoid duplicate records on retry; use idempotency/deduplication safeguards.
-- Do not make destructive updates by default. The default import mode should create new students and report duplicates for review.
-
-### 5.5 Teacher management
-
-Owners can:
-
-- Create teacher accounts and issue login credentials through a secure provisioning flow.
-- Edit or deactivate teacher accounts.
-- Assign one or more subjects to a teacher.
-- Associate teachers with relevant branches and classes/batches.
-- Review assignments.
-
-The same teacher may teach multiple subjects. Model assignments as relationships, not a single subject field. Future teacher access must be restricted to assigned subjects/classes and permitted branches.
-
-Credential delivery method (SMS, temporary password, invitation link or another secure method) is not finalized. Do not hard-code an SMS provider.
-
-### 5.6 Class, batch and subject management
-
-The Owner must be able to organize students into classes/batches and define subjects offered by the institute/branch.
-
-Keep these concepts distinct:
-- **Branch:** physical or operational location.
-- **Class/Batch:** teaching group or course cohort.
-- **Subject:** academic subject.
-- **Teacher assignment:** which teacher teaches which subject to which class/batch and branch.
-
-A student belongs to a relevant class/batch; a class/batch can have multiple subjects and teacher assignments. Final rules for batch capacity, academic years and student transfers remain open.
-
-### 5.7 Timetable management
-
-Owners can upload and manage timetables.
-
-Support a clear timetable representation with:
-- Branch.
-- Class/batch.
-- Subject.
-- Assigned teacher.
-- Day/date and start/end time.
-- Optional room/location.
-- Effective date or timetable period.
-
-Validate overlapping sessions and flag conflicts (teacher, class/batch and, if tracked, room). Provide a readable weekly view and a way to replace or revise a timetable without losing historical context. The exact upload format and timetable file types must be decided during implementation.
-
-### 5.8 Fees and payment tracking
-
-Support both:
-
-1. **Standard course fee:** a default fee structure associated with a course/class/batch.
-2. **Custom student fee:** a fee amount or plan specifically configured for an individual student.
-
-Support:
-- One-time full payment.
-- Partial payments/installments.
-- Owner-defined due dates and installment schedules.
-- Payment recording and transaction history.
-- Total fee, total paid, outstanding balance and overdue amount.
-- Filters by branch, class/batch, student, payment status and date range.
-- Receipts or payment acknowledgements as a future-ready capability.
-
-Financial rules:
-- Store money as integer minor units (e.g. paise) or use a safe decimal strategy; never rely on floating-point arithmetic for financial totals.
-- Store currency explicitly; default display currency for this India-focused product is INR (₹), unless configured otherwise.
-- A payment must be linked to the student and relevant fee obligation.
-- Prevent overpayment or underpayment inconsistencies through server-side validation and explicit business rules.
-- Never treat a payment reminder or UPI link as proof of payment.
-- Maintain an auditable payment ledger. Do not silently edit or delete completed payment records; use correction/reversal entries with an audit trail.
-- Define whether discounts, late fees, refunds and payment reversals are supported before implementing them. Do not invent their rules.
-
-### 5.9 Payment due notifications and UPI links
-
-The intended workflow is: when a fee becomes due/overdue, notify both the student and parent/guardian through WhatsApp and include a UPI payment URL.
-
-Provider choice is deliberately deferred. Build a notification abstraction, for example:
-
-- `NotificationProvider`
-- `WhatsAppProvider` (future implementation)
-- `SmsProvider` (future/optional)
-- `NotificationService`
-- `PaymentReminderJob`
-
-Requirements:
-- Keep provider credentials in server-side environment secrets.
-- Record notification status, recipient, template/version, timestamp and provider reference.
-- Support retry with limits and idempotency; do not send duplicate reminders on every app refresh.
-- Respect consent, opt-out, applicable messaging rules and provider template requirements.
-- Do not expose private student/parent information to unrelated recipients.
-- Generate UPI links from validated payment details using a defined format. A UPI deep link is a payment initiation mechanism, not confirmation.
-- Payment confirmation must come from a verified payment-provider/webhook or an authorized reconciliation process. Never mark a fee paid merely because a link was opened or a user says they paid.
-- Reminder timing, frequency, escalation and exact message wording remain configurable/product decisions.
-
-### 5.10 Analytics and reports
-
-Provide institute-wide and branch-filtered analytics.
-
-Initial useful metrics:
-- Total fees expected.
-- Fees collected.
-- Outstanding balance.
-- Overdue balance.
-- Collection trend over a selected period.
-- Collection breakdown by branch.
-- Student counts by branch/class/batch.
-- Payment status distribution.
-- Recent transactions.
-
-All analytics must:
-- Respect institute and branch authorization.
-- Use explicit date ranges and clearly stated filters.
-- Derive totals from reliable underlying records.
-- Handle empty states and partial data.
-- Avoid misleading chart scales or unexplained percentages.
-- Support loading, error and no-data states.
-- Offer export only where the Owner is authorized to access the underlying data.
-
-## 6. Future Role Scope — Architecture Only
-
-These features are part of the product vision, but are not part of the current Owner-only implementation milestone.
-
-### Teacher
-- Login using Owner-provisioned account.
-- View assigned branches, classes and subjects.
-- Track student progress in assigned subjects.
-- View conducted lecture count and weekly timetable.
-- Enter class-test marks.
-- Upload notes, links and photos for a specific subject and class/batch.
-
-### Student
-- Receive credentials through a yet-to-be-decided secure delivery process or from the Owner.
-- View exam marks and progress.
-- View timetable.
-- View/download teacher-provided notes.
-- Receive fee-due notifications.
-
-### Parent
-- Securely link to the correct student.
-- View the linked student's timetable, academic progress and learning material as permitted.
-- Receive fee-due notifications and payment information.
-
-Design data relationships and authorization so these roles can be added without rewriting the Owner module. Do not build these screens until explicitly requested.
-
-## 7. UI/UX and Design System
-
-### Visual principles
-
-- Clean, minimal and highly readable.
-- Use glassmorphism selectively for elevated surfaces, overlays or highlighted panels; do not make every component translucent.
-- Prioritize information hierarchy and task completion over decoration.
-- Use consistent spacing, typography, corner radii, icon sizes and component states.
-- Avoid clutter, excessive gradients, heavy shadows, excessive borders and oversized cards.
-- Maintain strong contrast and readable text on glass surfaces.
-- Use skeletons or subtle placeholders for loading; provide helpful empty and error states.
-
-### Suggested palette
-
-| Token | Suggested value | Usage |
-|---|---|---|
-| Primary blue | `#1769D2` | Primary actions, navigation, links |
-| Deep blue | `#124A9C` | Pressed/strong emphasis |
-| Orange | `#FF9638` | Secondary emphasis, alerts requiring attention |
-| White | `#FFFFFF` | Surfaces and text on dark backgrounds |
-| App background | `#F3F7FC` | Main light background |
-| Primary text | `#172B4D` | Headings and body text |
-| Secondary text | `#66758A` | Supporting text |
-| Border | `#E2EAF3` | Subtle separators |
-| Success | `#16865B` | Paid/success states |
-| Warning | `#D98A19` | Due-soon states |
-| Error | `#D64545` | Failed/overdue/destructive states |
-
-Treat these as initial design tokens; centralize them so the theme can be adjusted consistently. Ensure statuses are not communicated by color alone.
-
-### Responsive and device optimization
-
-- Support small phones, large phones, tablets and different aspect ratios.
-- Use safe-area insets and platform-aware navigation.
-- Avoid fixed-width layouts and hard-coded screen dimensions.
-- Use flexible layouts, `ScrollView`/`FlatList` appropriately and virtualize long lists.
-- Keep forms usable with the keyboard open; handle keyboard avoidance and scroll-to-field.
-- Respect system font scaling where practical.
-- Test portrait layouts first; support landscape only where it improves a specific workflow.
-- Optimize images and avoid unnecessarily large assets.
-- Use pagination or incremental loading for large student/payment lists.
-- Keep touch targets comfortably accessible and provide clear pressed, disabled and loading states.
-
-### Motion and interaction
-
-Use **subtle, purposeful animations** to make the app feel responsive without slowing down routine work.
-
-Appropriate examples:
-- Short fade/slide transitions between screens or panels.
-- Gentle card press feedback.
-- Smooth modal and bottom-sheet presentation.
-- Small count/graph transitions when dashboard data changes.
-- Animated loading indicators and skeleton-to-content transitions.
-
-Rules:
-- Prefer native-driver or performant animation solutions supported by the chosen Expo SDK.
-- Keep most micro-interactions brief (roughly 150–250 ms); use longer transitions only when the interaction needs them.
-- Avoid constant movement, decorative looping animations, excessive parallax and animation on every list row.
-- Respect reduced-motion preferences where possible.
-- Animation must never block input or hide important state changes.
-- Maintain smooth scrolling and responsive touch feedback on mid-range Android devices.
-
-## 8. Data Model — Initial Domain Blueprint
-
-This is a starting model, not a final schema. Define indexes, validation and relationships during implementation.
-
-| Entity | Purpose / important relationships |
-|---|---|
-| `User` | Authentication identity, role, status, credential metadata |
-| `Institute` | Institute owned/managed by an Owner account |
-| `Branch` | Belongs to an Institute; contains operational records |
-| `Student` | Belongs to Institute and Branch; linked to class/batch and guardian details |
-| `GuardianLink` | Links a Parent user/contact to one or more permitted students |
-| `TeacherProfile` | Teacher-specific profile associated with a User |
-| `Subject` | Institute/branch subject catalogue |
-| `ClassBatch` | Teaching group within an Institute/Branch |
-| `TeacherAssignment` | Teacher + subject + class/batch + branch relationship |
-| `TimetableEntry` | Branch, class/batch, subject, teacher and time slot |
-| `FeePlan` | Standard fee structure; may be associated with a course/class/batch |
-| `StudentFee` | Student-specific fee obligation, amount and due schedule |
-| `Installment` | Due amount, due date, status and associated StudentFee |
-| `Payment` | Recorded transaction against a fee/installment |
-| `ImportJob` | Uploaded file metadata, mapping, status and summary |
-| `NotificationLog` | Recipient, channel, template, delivery state and provider reference |
-| `AuditLog` | Actor, action, target, timestamp and safe change metadata |
-
-### Data integrity rules
-
-- Include `instituteId` on institute-owned records for tenant scoping; include `branchId` on branch-scoped records.
-- Use MongoDB ObjectIds or another consistent identifier strategy; do not mix ID formats casually.
-- Add indexes for common lookups: institute, branch, status, student code, class/batch and relevant dates.
-- Define uniqueness at the correct scope (for example, student code unique within an institute, not necessarily globally).
-- Store timestamps in UTC; format them for the user's locale/time zone in the client.
-- Use soft deletion/archive status for important business records where history must remain.
-- Keep payment and audit history append-oriented.
-- Avoid embedding unbounded arrays such as all payments or all students inside a single document.
-
-## 9. API Design Guidelines
-
-Use versioned, resource-oriented REST endpoints. Exact route names may evolve, but preserve consistent conventions.
-
-Example Owner endpoints:
-
-```text
-POST   /api/v1/auth/login
-POST   /api/v1/auth/refresh
-POST   /api/v1/auth/logout
-GET    /api/v1/owner/profile
-
-GET    /api/v1/branches
-POST   /api/v1/branches
-GET    /api/v1/branches/:branchId
-PATCH  /api/v1/branches/:branchId
-
-GET    /api/v1/students
-POST   /api/v1/students
-GET    /api/v1/students/:studentId
-PATCH  /api/v1/students/:studentId
-
-POST   /api/v1/students/import/preview
-POST   /api/v1/students/import/confirm
-GET    /api/v1/students/import/:jobId
-
-GET    /api/v1/teachers
-POST   /api/v1/teachers
-PATCH  /api/v1/teachers/:teacherId
-POST   /api/v1/teachers/:teacherId/assignments
-
-GET    /api/v1/classes
-POST   /api/v1/classes
-GET    /api/v1/subjects
-POST   /api/v1/subjects
-
-GET    /api/v1/timetable
-POST   /api/v1/timetable
-POST   /api/v1/timetable/import/preview
-
-GET    /api/v1/fees
-POST   /api/v1/fees/plans
-POST   /api/v1/students/:studentId/fees
-GET    /api/v1/students/:studentId/fees
-POST   /api/v1/payments
-GET    /api/v1/payments
-
-GET    /api/v1/analytics/overview
-GET    /api/v1/analytics/collections
-```
-
-API conventions:
-- Validate path parameters, query parameters and request bodies.
-- Use consistent response and error formats.
-- Paginate list endpoints; support search, sort and filters server-side.
-- Use explicit date-range and branch filters.
-- Return only fields the requesting role is permitted to see.
-- Use idempotency keys for operations that may be retried, especially imports and payment-related actions.
-- Never trust client-supplied totals for financial operations; calculate them on the server.
-- Document endpoints and authorization requirements.
-
-## 10. Security, Privacy and Reliability
-
-- Enforce HTTPS in deployed environments.
-- Keep MongoDB credentials, JWT secrets, storage keys and messaging-provider credentials on the server.
-- Use secure password hashing, token expiry and refresh/session revocation strategy.
-- Apply rate limiting to authentication and sensitive endpoints.
-- Validate and sanitize all inputs; protect against injection and unsafe file uploads.
-- Configure CORS narrowly for known clients where applicable.
-- Avoid leaking stack traces, secrets or personal data in API errors and logs.
-- Scope every query by authenticated institute and authorized branch.
-- Use audit logs for sensitive actions: account provisioning, student changes, fee changes, payment entries, imports and branch changes.
-- Back up the database and define a recovery process before production launch.
-- Do not store card/bank credentials. Use a compliant payment provider if online payment collection is added.
-- Obtain appropriate consent and follow applicable privacy, data-retention and messaging requirements.
-
-## 11. Development Plan and Acceptance Criteria
-
-Build in small, testable milestones. Do not generate the entire application in one pass.
-
-### Phase 0 — Project foundation
-- Inspect repository and existing code before editing.
-- Confirm Expo SDK and compatible package versions.
-- Set up TypeScript, Expo Router, environment configuration and linting.
-- Establish design tokens, reusable components and API client.
-- Set up Express server, MongoDB connection, validation and error handling.
-
-**Done when:** app launches on target devices, server starts reliably, environment configuration is documented and the client can reach a health-check endpoint.
-
-### Phase 1 — Authentication and Owner foundation
-- Implement Super Admin-provisioned Owner login.
-- Implement role-aware navigation and protected Owner routes.
-- Implement institute and multi-branch foundations.
-- Add secure session handling and logout.
-
-**Done when:** only authenticated Owners can access their own institute data and branch selection works.
-
-### Phase 2 — Owner dashboard and branch management
-- Build dashboard summary cards, recent activity and quick actions.
-- Add All Branches and individual branch filters.
-- Build branch create/edit/list/detail workflows.
-
-**Done when:** dashboard figures are API-backed, filter-aware and show correct loading, error and empty states.
-
-### Phase 3 — Student management and import
-- Build manual student CRUD.
-- Build template download, upload, column mapping, preview, validation and confirmation.
-- Add duplicate detection, import summaries and audit records.
-
-**Done when:** valid rows import correctly, invalid rows are explained, retries do not create accidental duplicates and branch/institute isolation is tested.
-
-### Phase 4 — Teachers, subjects, classes and timetable
-- Build Owner-side teacher provisioning.
-- Support multi-subject teacher assignments.
-- Build class/batch and subject management.
-- Build timetable create/upload/view and conflict validation.
-
-**Done when:** assignments and timetable entries are branch-aware and conflicting sessions are clearly reported.
-
-### Phase 5 — Fees, payments and analytics
-- Build standard fee plans and custom student fees.
-- Support one-time and installment schedules.
-- Record payments with an auditable ledger.
-- Build due/overdue views and revenue analytics.
-- Add notification-provider interface; defer live WhatsApp sending until provider and compliance decisions are finalized.
-
-**Done when:** balances are calculated server-side, payment history is auditable and analytics reconcile with the underlying fee/payment records.
-
-### Future phases
-- Teacher dashboard and academic workflows.
-- Student and Parent dashboards.
-- Secure credential delivery and account recovery.
-- WhatsApp/SMS provider integration.
-- Verified online payment integration, if required.
-
-## 12. Testing Expectations
-
-At minimum, test:
-
-- Role and institute/branch authorization boundaries.
-- Owner with one branch and multiple branches.
-- Student creation, editing, searching and duplicate handling.
-- Excel/CSV parsing, malformed files, missing fields, invalid values and retry behavior.
-- Teacher with multiple subject assignments.
-- Timetable overlap detection.
-- Full payment, installment payment, overdue and balance calculations.
-- Payment correction/reversal audit trail.
-- Analytics totals against known test data.
-- Empty, loading, error and offline/network-failure states.
-- Small Android screen, common Android devices, iOS and tablet layouts.
-- Keyboard behavior, safe areas, text scaling and reduced-motion behavior.
-
-Use realistic test fixtures, but never use real student personal data in development screenshots or committed test files.
-
-## 13. AI Coding-Agent Operating Rules
-
-When working on this project, an AI coding agent must:
-
-1. Read this file before making architectural or feature changes.
-2. Inspect the existing repository, package versions and current implementation before editing.
-3. Preserve working code and existing conventions unless a change is necessary and explained.
-4. Work on the **Owner module only** unless explicitly instructed to expand scope.
-5. Implement one coherent feature at a time; do not scaffold unrelated future modules.
-6. Use TypeScript types consistently and avoid `any` unless justified.
-7. Keep UI components reusable, accessible and focused.
-8. Keep business logic out of presentation components.
-9. Validate data on both client and server; the server is authoritative.
-10. Never fabricate backend data, successful payments, analytics or notification delivery.
-11. Include loading, empty, error, success and disabled states for user-facing workflows.
-12. Ensure every list, dashboard and report respects institute and branch authorization.
-13. Use responsive layouts and restrained animations; performance and clarity take priority over visual effects.
-14. Do not introduce a new dependency without checking Expo SDK compatibility and explaining its purpose.
-15. Do not overwrite configuration files, environment files or existing features without inspecting them first.
-16. Update this context or the relevant project documentation when a confirmed product decision changes.
-17. Clearly report files changed, behavior implemented, validation performed and remaining TODOs.
-
-### Definition of done for each feature
-
-A feature is not complete merely because its screen looks correct. It must include:
-- Correct navigation and access control.
-- Typed UI and API contracts.
-- Server-side validation and authorization where data is involved.
-- Loading, empty, error and success states.
-- Responsive behavior and accessible interaction.
-- Relevant tests or a clearly stated testing gap.
-- No hard-coded secrets or misleading mock success states.
-
-## 14. Open Product Decisions
-
-Do not silently decide these. Raise them when the related feature is about to be implemented.
-
-- Institute identity/profile fields and Owner onboarding details.
-- Branch transfer rules for students, teachers and fee balances.
-- Academic year, course, class and batch structure.
-- Required student fields and student-code generation rules.
-- Parent account linking and credential delivery.
-- Teacher credential delivery and password-reset flow.
-- Timetable upload formats and recurring schedule rules.
-- Installment schedule rules, discounts, late fees, refunds and reversals.
-- Whether online payment collection is required and which provider to use.
-- WhatsApp/SMS provider, approved templates, reminder timing and consent process.
-- Import update mode and exact duplicate-resolution policy.
-- Receipt format, exports and data-retention policy.
-- Super Admin web console requirements.
+> **Purpose:** Implementation-ready architectural and UI specification for developers and AI coding agents.  
+> **Completed & Protected:** Class Owner experience (`OWNER`, Phases 0–5) and core Student experience (`STUDENT`, Phases S1–S5). See [docs/API.md](./docs/API.md).  
+> **Immediate Addition (Pre-Parent):** **Student Calendar (`STUDENT` Phase S6)** — interactive monthly calendar showing **exam dates**, **timetable**, and **classwork/homework**.  
+> **Primary Focus:** **Parent View (`PARENT`, Phases P1–P5)** — multi-child `GuardianLink` provisioning, **calendar (attendance + exam dates)**, **academics (exams/marks, teacher reviews & timetable — no notes)**, **fees/UPI & shareable receipts**, and **notifications**.  
+> **Deferred:** `TEACHER` view UI/endpoints must not be built yet, though new schemas (`ClassworkTask`, `AttendanceSession`, `AttendanceRecord`, `StudentFeedback`) must be Teacher-ready without future migrations.
 
 ---
 
-**Guiding principle:** Build KeySpex Tutorials as a secure, branch-aware coaching management product. Keep the Owner experience simple and efficient, keep financial records trustworthy, and make future role expansion possible without implementing those roles prematurely.
+## 1. Product Overview & Scope Boundaries
+
+**KeySpex Tutorials** is a multi-branch coaching-class application (`iOS`, `Android`, and `Web` preview) built with one shared codebase for four user roles:
+
+1. **Class Owner (`OWNER` — Done, Protected)**  
+   Manages branches, students (manual entry and Excel/CSV import), teachers, classes, subjects, timetables, fees, payments, revenue analytics, payment reminders, and portal credential issuance.
+2. **Student (`STUDENT` — Core Done + Phase S6 Calendar Addition)**  
+   Logs in with `studentCode` (`KSPX-0001`) or Email, tracks exam marks & progress, views weekly timetable, views/downloads teacher study materials (notes), views fee dues with UPI payment links and notifications, and views an interactive **Calendar** with **exam dates**, **timetable**, and **classwork/homework**.
+3. **Parent (`PARENT` — Active Focus)**  
+   Receives a Parent Login ID & temporary password via SMS/WhatsApp or directly from the Class Owner, logs in to view all linked children via a **Child Switcher**, checks an interactive **Calendar** showing **day-by-day attendance & exam dates**, tracks **fees & payment history with shareable receipts + UPI links**, reviews **exams/marks, performance trends & teacher reviews/feedback**, views the child's **weekly timetable**, and receives **notifications**. *(Study notes/downloads are intentionally excluded from Parent View.)*
+4. **Teacher (`TEACHER` — Deferred)**  
+   Future portal to view assigned subjects/classes, mark daily batch attendance, post classwork/homework, enter exam/class-test marks, write student reviews/feedback, and upload study materials.
+
+### Non-Regression & Scope Boundary
+- **Do not modify or break existing `OWNER` flows or existing `STUDENT` tabs (`Home`, `Timetable`, `Marks`, `Notes`, `Fees`, `Notifications`, `Profile`).**
+- **Additive `STUDENT` Calendar change (Phase S6 only):**
+  - Add `ClassworkTask` model, `GET /api/v1/student/calendar`, and `(student)/calendar.tsx` reachable via a Calendar icon button in `StudentHeader` and a quick link on Student Home/Timetable—keeping existing Student tabs and tests untouched.
+- **Additive `OWNER` change (Phase P1 only):**
+  - Add a **Parent Portal Access** section inside `mobile/src/app/(owner)/students/[studentId].tsx` (mirroring the existing Student Portal Access card) and `POST /api/v1/students/:studentId/parent-credentials` on the server.
+  - Extend `GET /api/v1/students/:studentId` response with additive `parentCredentialStatus` metadata.
+- Only touch shared auth/app entry files (`login.tsx`, `_layout.tsx`, `index.tsx`, `authStore.ts`) to allow the `PARENT` role alongside `OWNER` and `STUDENT`.
+- **Do not** build `TEACHER` UI screens or teacher-portal routes yet.
+- **Do not** include study notes/materials in `PARENT` routes or UI.
+- Reuse shared components (like `CalendarGrid`) and shared server query helpers—**never duplicate logic** across Student and Parent modules.
+
+---
+
+## 2. Tech Stack & Repository Layout
+
+Use already-installed dependencies. Do not add new packages without verifying Expo SDK compatibility first.
+
+### Mobile (`mobile/`)
+- **Core:** Expo (`~58.1`), React Native (`0.88.2`), React (`19.3.0`), TypeScript (`mobile/src/app/`).
+- **Navigation:** Expo Router (`~58.1`) with typed routes and React Compiler enabled (`mobile/app.json`).
+- **Data & State:** TanStack Query (`@tanstack/react-query`) for server state; Zustand (`authStore.ts`) for session, active branch/date filters, and `selectedChildId` only; Axios (`apiClient.ts`).
+- **Forms & Validation:** React Hook Form + Zod (`zod` v4 + `@hookform/resolvers`).
+- **UI & Media:** `lucide-react-native`, `expo-blur`, `expo-glass-effect`, `react-native-svg`, `react-native-reanimated`.
+- **Device & Files:** `expo-secure-store`, `expo-file-system`, `expo-sharing`, `expo-linking`, `expo-web-browser`.
+- **Existing UI Primitives (`mobile/src/components/ui/`):** `GlassCard`, `SurfaceCard`, `AppButton`, `FormField`, `StatusBadge`, `LoadingSkeleton`, `EmptyState`, `ErrorState`, `AnimatedPressable`, `CollectionBarChart`, `BranchFilterBar`.
+- **Theme Tokens (`mobile/src/theme/tokens.ts`):** `Brand`, `Palette`, `Spacing`, `Radii`, `Typography`, `Motion`, `Shadows`.
+
+### Server (`server/`)
+- **Core:** Node.js, Express 5, TypeScript, Mongoose (MongoDB Atlas, Docker replica set, or `dev:memory`).
+- **Auth & Validation:** `argon2` (`argon2id`), JWT access tokens, rotating SHA-256 refresh tokens, Zod.
+- **Files & Testing:** Multer, ExcelJS, `csv-parse`, Pino logger, Vitest + Supertest.
+
+### Key File Map (Full Codebase: Owner, Student & Parent)
+
+```text
+mobile/src/
+├── app/
+│   ├── _layout.tsx                       # [Update - Additive] Restore OWNER, STUDENT, and PARENT sessions
+│   ├── index.tsx                         # [Update - Additive] Redirect by role: OWNER, STUDENT, or PARENT
+│   ├── (auth)/
+│   │   ├── _layout.tsx                   # [Done - Protected] Auth stack layout
+│   │   ├── login.tsx                     # [Update - Additive] Allow PARENT role + __DEV__ Parent quick-fill
+│   │   └── change-password.tsx           # [Done - Protected] Mandatory first-login password update
+│   ├── (owner)/                          # [Done - Protected] Class Owner portal
+│   │   ├── _layout.tsx                   # Owner role guard + stack screens
+│   │   ├── (tabs)/
+│   │   │   ├── _layout.tsx               # 5 Owner bottom tabs
+│   │   │   ├── index.tsx                 # Owner dashboard overview
+│   │   │   ├── students.tsx              # Student directory & search
+│   │   │   ├── academics.tsx             # Branches, classes, subjects, teachers & timetable hub
+│   │   │   ├── fees.tsx                  # Fee plans, assignments & dues
+│   │   │   └── analytics.tsx             # Revenue & collection analytics
+│   │   ├── branches/
+│   │   │   ├── index.tsx                 # Branch list & creation
+│   │   │   └── [branchId].tsx            # Branch detail & settings
+│   │   ├── classes/index.tsx             # Class/batch management
+│   │   ├── fees/
+│   │   │   ├── plans.tsx                 # Standard fee plans
+│   │   │   ├── assign.tsx                # Assign fee to student
+│   │   │   └── record-payment.tsx        # Record manual/UPI payment
+│   │   ├── students/
+│   │   │   ├── new.tsx                   # Create student
+│   │   │   ├── import.tsx                # Excel/CSV bulk student import
+│   │   │   └── [studentId].tsx           # [Update - Additive] Keep Student card + add Parent Portal Access card
+│   │   ├── teachers/
+│   │   │   ├── index.tsx                 # Teacher directory
+│   │   │   └── [teacherId].tsx           # Teacher detail & assignments
+│   │   └── timetable/index.tsx           # Weekly timetable management
+│   ├── (student)/                        # [Done - Protected + Phase S6 Calendar]
+│   │   ├── _layout.tsx                   # [Update - Additive] Register calendar stack screen
+│   │   ├── (tabs)/
+│   │   │   ├── _layout.tsx               # 4 floating glass tabs (Home, Timetable, Marks, Notes)
+│   │   │   ├── index.tsx                 # Student home overview (+ Calendar quick card/link)
+│   │   │   ├── timetable.tsx             # Weekly timetable
+│   │   │   ├── marks.tsx                 # Exam marks & progress chart
+│   │   │   └── notes.tsx                 # Study materials & downloads
+│   │   ├── calendar.tsx                  # [New - Phase S6] Monthly Calendar (exams, timetable, classwork/homework)
+│   │   ├── fees.tsx                      # Fee dues, history & UPI launcher
+│   │   ├── notifications.tsx             # Student notification inbox
+│   │   └── profile.tsx                   # Student profile & logout
+│   └── (parent)/                         # [New] Parent portal route group (NO notes feature)
+│       ├── _layout.tsx                   # Role guard (PARENT) + stack screens
+│       ├── (tabs)/
+│       │   ├── _layout.tsx               # 4 floating glass tabs (Home, Calendar, Academics, Fees)
+│       │   ├── index.tsx                 # Parent Home overview + today's attendance & fee banner
+│       │   ├── calendar.tsx              # Interactive monthly Calendar (attendance + exam dates) & logs
+│       │   ├── academics.tsx             # Segmented: Exams & Marks + Reviews | Timetable
+│       │   └── fees.tsx                  # Fee dues, UPI launcher, ledger & shareable receipts
+│       ├── notifications.tsx             # In-app Parent notification inbox
+│       └── profile.tsx                   # Parent profile, linked children overview & logout
+├── components/
+│   ├── parent/                           # [New] ParentHeader (with ChildSwitcher), ReceiptSheet
+│   ├── student/                          # [Update - Additive] StudentHeader (+ Calendar icon button), MarksTrendChart
+│   └── ui/                               # [Done + CalendarGrid] AnimatedPressable, AppButton, BranchFilterBar,
+│                                         #   CalendarGrid [New shared], CollectionBarChart, FormField,
+│                                         #   GlassCard, SurfaceCard, StateView, StatusBadge
+├── hooks/
+│   ├── useOwnerData.ts                   # [Update - Additive] Add issueParentCredentials mutation
+│   ├── useStudentData.ts                 # [Update - Additive] Add useStudentCalendar hook
+│   └── useParentData.ts                  # [New] Parent TanStack Query hooks keyed by selectedChildId
+├── lib/                                  # [Done] apiClient.ts, queryClient.ts, resolveApiUrl.ts, storage.ts
+├── services/
+│   ├── ownerApi.ts                       # [Update - Additive] issueParentCredentials endpoint call
+│   ├── studentApi.ts                     # [Update - Additive] Add getCalendar endpoint call
+│   └── parentApi.ts                      # [New] /api/v1/parent/* API client methods
+├── store/
+│   └── authStore.ts                      # [Update - Additive] selectedChildId state (cleared on logout)
+├── theme/tokens.ts                       # [Done] Brand, Palette, Spacing, Radii, Typography, Motion, Shadows
+├── types/api.ts                          # [Update - Additive] Calendar, ClassworkTask, Parent, Feedback & Receipt DTOs
+└── utils/                                # [Done] format.ts, studentHelpers.ts
+
+server/src/
+├── app.ts                                # [Update - Additive] Mount /api/v1/parent -> parentPortalRouter
+├── server.ts                             # [Done] Server entrypoint
+├── config/                               # [Done] db.ts, env.ts, logger.ts
+├── middleware/
+│   ├── auth.ts                           # [Done] JWT & user status verification
+│   ├── authorize.ts                      # [Update - Additive] requireParentContext, getParentAuth, assertParentChildAccess
+│   └── ...                               # [Done] errorHandler.ts, idempotency.ts, rateLimit.ts, validate.ts
+├── models/
+│   ├── User.ts                           # [Done] Supports OWNER, TEACHER, STUDENT, PARENT roles + sparse loginId/email
+│   ├── Institute.ts                      # [Update - Additive] settings.parentCodeNextSeq (default: 1)
+│   ├── Branch.ts                         # [Done] Multi-branch entity
+│   ├── ClassBatch.ts                     # [Done] Batch entity
+│   ├── Subject.ts                        # [Done] Subject entity
+│   ├── TeacherProfile.ts                 # [Done] Teacher profile
+│   ├── TeacherAssignment.ts              # [Done] Teacher-subject-batch link
+│   ├── TimetableEntry.ts                 # [Done] Weekly timetable slots
+│   ├── Student.ts                        # [Done] Student record + guardian metadata
+│   ├── GuardianLink.ts                   # [Done/Verify] Active parentUserId <-> studentId link per institute
+│   ├── FeePlan.ts                        # [Done] Standard fee plan templates
+│   ├── StudentFee.ts                     # [Done] Student fee assignments
+│   ├── Installment.ts                    # [Done] Installment schedules
+│   ├── Payment.ts                        # [Done] Immutable payment & reversal ledger
+│   ├── Assessment.ts                     # [Done] Exams / class tests
+│   ├── StudentMark.ts                    # [Done] Student scores & exam remarks
+│   ├── StudyMaterial.ts                  # [Done] Notes (PDF, image, link, text note — Student only)
+│   ├── StudentNotification.ts            # [Done] Student in-app notifications
+│   ├── NotificationLog.ts                # [Done] External SMS/WhatsApp delivery audit log
+│   ├── AuditLog.ts                       # [Done] Sensitive action audit trail
+│   ├── ImportJob.ts                      # [Done] Excel/CSV import tracking
+│   ├── IdempotencyRecord.ts              # [Done] Idempotent request cache
+│   ├── RefreshToken.ts                   # [Done] Rotating refresh tokens
+│   ├── enums.ts                          # [Done] Shared enums (ROLES, statuses, days, payment modes)
+│   ├── ClassworkTask.ts                  # [New - Phase S6] Daily classwork & homework tasks (Teacher-ready)
+│   ├── AttendanceSession.ts              # [New - Phase P2] Daily batch attendance header (Teacher-ready)
+│   ├── AttendanceRecord.ts               # [New - Phase P2] Per-student daily status: PRESENT | ABSENT | LATE | EXCUSED
+│   ├── StudentFeedback.ts                # [New - Phase P2] Teacher/coaching reviews, category, sentiment & ratings
+│   └── ParentNotification.ts             # [New - Phase P2] In-app alerts for fees, attendance, marks, feedback & timetable
+├── modules/
+│   ├── auth/                             # [Done] admin.routes.ts, auth.routes.ts, auth.service.ts
+│   ├── branches/                         # [Done] branch.routes.ts, branch.service.ts
+│   ├── classes/                          # [Done] class.routes.ts
+│   ├── subjects/                         # [Done] subject.routes.ts
+│   ├── teachers/                         # [Done] teacher.routes.ts, teacher.service.ts
+│   ├── timetable/                        # [Done] timetable.routes.ts, timetable.service.ts
+│   ├── dashboard/                        # [Done] dashboard.routes.ts, dashboard.service.ts
+│   ├── analytics/                        # [Done] analytics.routes.ts, analytics.service.ts
+│   ├── fees/                             # [Done] fee.routes.ts, fee.service.ts
+│   ├── payments/                         # [Done] payment.routes.ts, payment.service.ts
+│   ├── imports/                          # [Done] import.routes.ts, import.service.ts
+│   ├── audit/                            # [Done] audit.service.ts
+│   ├── health/                           # [Done] health.routes.ts
+│   ├── student-portal/                   # [Update - Additive] Add GET /api/v1/student/calendar (keep existing routes intact)
+│   ├── students/                         # [Update - Additive] POST /:studentId/parent-credentials + status in detail
+│   ├── notifications/                    # [Update - Additive] Sync GUARDIAN fee reminders into ParentNotification
+│   └── parent-portal/                    # [New] /api/v1/parent/* routes & service (scoped via GuardianLink)
+├── services/storage/storage.provider.ts  # [Done] LocalDiskStorageProvider + S3-ready file boundary
+├── scripts/
+│   ├── dev-memory.ts                     # [Update - Additive] Seed classwork/homework, demo parent KSPX-P-0001, 2nd sibling, attendance & reviews
+│   └── provision-owner.ts                # [Done] Owner CLI provisioning
+├── types/express.d.ts                    # [Update - Additive] Add ParentAuthContext & req.parentAuth
+└── utils/                                # [Done] csvSafe.ts, money.ts, pagination.ts
+```
+
+---
+
+## 3. Core Architecture & Security Rules
+
+- **Strict Server-Side `GuardianLink` Scoping:** Every `/api/v1/parent/*` endpoint that accesses child data must require a `studentId` parameter, validate it as a Mongo `ObjectId`, and verify an `ACTIVE` `GuardianLink` matching `{ instituteId: req.parentAuth.instituteId, parentUserId: req.parentAuth.userId, studentId, status: 'ACTIVE' }`. Never trust `studentId`, `branchId`, or `instituteId` from request bodies/headers without verifying the link.
+- **Active Account & Enrollment Enforcement:** Reject requests if `User.status !== 'ACTIVE'` or `Institute.status !== 'ACTIVE'`. For child-scoped endpoints, block portal access for a child whose `Student.enrollmentStatus` is `DROPPED` or `INACTIVE` (`403 STUDENT_ENROLLMENT_INACTIVE`) while still allowing the parent to switch to another active linked child.
+- **Phone Normalization Consistency:** Normalize `guardianPhone` identically when matching siblings for `GuardianLink` so formatting differences (`+91 98765 43210` vs `9876543210`) do not split accounts. Scope matching strictly within `instituteId`.
+- **Financial Precision:** Store and calculate all amounts as integer `amountPaise` (`100 paise = ₹1 INR`). Never trust client-side fee calculations.
+- **UPI & Receipt Safety:** A `upi://pay?...` link only launches the user's UPI app to initiate payment; never mark a fee paid client-side. Payment receipts reflect only verified `Payment` ledger entries (`entryType: 'PAYMENT'`, with `REVERSAL` history clearly surfaced).
+- **Credential Hygiene:** Hash passwords with `argon2id`. Store tokens in `expo-secure-store` (in-memory fallback on Web), never `AsyncStorage`. Never log plaintext passwords or return them after initial provisioning/reset.
+- **Visibility Control on Reviews:** `StudentFeedback` supports `PARENT_ONLY` and `PARENT_AND_STUDENT`; Parent endpoints return both, while Student endpoints must never expose `PARENT_ONLY` reviews.
+
+---
+
+## 4. Student Calendar Addition (Phase S6 — Pre-Parent)
+
+### 4.1 `ClassworkTask` Model (`server/src/models/ClassworkTask.ts`)
+Teacher-ready schema storing daily classwork and homework for a batch:
+- `instituteId`, `branchId`, `classBatchId`, `subjectId`, `teacherId?` (ref `TeacherProfile`), `createdByUserId` (ref `User`)
+- `taskType`: `'CLASSWORK' | 'HOMEWORK'`
+- `title` (`String`, max 160), `description` (`String`, max 2000)
+- `assignedDateKey` (`String`, `YYYY-MM-DD`, indexed), `assignedDate` (`Date`)
+- `dueDateKey?` (`String`, `YYYY-MM-DD`), `dueDate?` (`Date`)
+- `status`: `'ACTIVE' | 'ARCHIVED'` (default `'ACTIVE'`)
+- Indexes: `{ instituteId: 1, classBatchId: 1, status: 1, assignedDateKey: -1 }` and `{ instituteId: 1, classBatchId: 1, dueDateKey: 1 }`.
+
+### 4.2 Student Calendar Endpoint (`GET /api/v1/student/calendar`)
+- Query: `?month=YYYY-MM` (defaults to current month).
+- Aggregates for the authenticated student's `classBatchId` within that month:
+  1. **Exam Dates:** `Assessment` (`status: 'PUBLISHED'`) mapped to `examDate` (`YYYY-MM-DD`).
+  2. **Timetable:** `TimetableEntry` (`status: 'ACTIVE'`) projected by `dayOfWeek` across each day of the month.
+  3. **Classwork & Homework:** `ClassworkTask` (`status: 'ACTIVE'`) mapped to `assignedDateKey` (and `dueDateKey` if homework has a due date).
+- Returns summary counts for the month + a per-day event map so the mobile calendar renders dot indicators and instant day details with a single request.
+
+### 4.3 Student Calendar UI (`mobile/src/app/(student)/calendar.tsx`)
+- Reached from a clean Calendar icon button in `StudentHeader` and a quick link on Student Home (`index.tsx`), leaving all 4 existing Student tabs (`Home`, `Timetable`, `Marks`, `Notes`) untouched.
+- Uses the shared `CalendarGrid` (`mobile/src/components/ui/CalendarGrid.tsx`) with color-coded event dots (`#D64545` / `#FF9638` Exam, `#1769D2` Timetable, `#16865B` Classwork/Homework).
+- Tapping any date shows a crisp sectioned day agenda below the calendar: **Exams**, **Classwork & Homework**, and **Timetable Classes** for that selected date, with category filter chips (`All`, `Exams`, `Classwork/HW`, `Timetable`).
+
+---
+
+## 5. Parent View — Decisions & Backend Design
+
+### 5.1 Parent Credential Provisioning & Multi-Child `GuardianLink`
+
+- **One Parent Account per Guardian Phone (Multi-Child Support):**
+  - Within an `instituteId`, one `PARENT` `User` account corresponds to a unique normalized `guardianPhone`.
+  - When the Owner triggers `POST /api/v1/students/:studentId/parent-credentials` (with `{ sendVia: 'NONE' | 'SMS' | 'WHATSAPP' }`):
+    1. Load `Student` in `auth.instituteId` and normalize `student.guardianPhone`.
+    2. Look for an existing `GuardianLink` for `student._id` or an existing `PARENT` `User` in `instituteId` matching that normalized `guardianPhone`.
+    3. **If no `PARENT` User exists yet:**
+       - Generate a sequential institute-scoped `loginId` using `Institute.settings.studentCodePrefix` + `-P-` + 4-digit padded `Institute.settings.parentCodeNextSeq` (e.g., `KSPX-P-0001`), atomically incrementing `parentCodeNextSeq`.
+       - Create `User` (`role: 'PARENT'`, `name: student.guardianName`, `loginId`, `phone: normalizedPhone`, `instituteId`, `status: 'ACTIVE'`, `mustChangePassword: true`, `argon2id` temp password).
+    4. **If a `PARENT` User already exists:**
+       - Reuse that `PARENT` `User` (and reset password + revoke active `RefreshToken`s when resetting).
+    5. Upsert `ACTIVE` `GuardianLink` records for this `studentId` **and** automatically link any other `ACTIVE` students in the same `instituteId` whose normalized `guardianPhone` matches—so siblings automatically appear in the Parent's **Child Switcher**.
+    6. Return `temporaryCredentialNotice` **once** (`loginId`, `temporaryPassword`, `mustChangePassword`, `linkedChildrenCount`, `deliveryChannel`, `deliveryStatus`), and optionally send via `NotificationProvider` (`templateKey: 'PARENT_CREDENTIALS'`).
+- **Login & First-Login Password Gate:**
+  - Parent signs in via existing `POST /api/v1/auth/login` using their `loginId` (e.g., `KSPX-P-0001`).
+  - If `mustChangePassword` is `true`, root routing forces `/(auth)/change-password`, identical to Student View.
+
+### 5.2 New & Updated Models (Teacher-Ready Schemas)
+
+1. **`Institute` (`server/src/models/Institute.ts`) — Additive**
+   - Add `settings.parentCodeNextSeq` (`Number`, default `1`, min `1`) to generate `KSPX-P-0001`, `KSPX-P-0002`, etc.
+
+2. **`AttendanceSession` (`server/src/models/AttendanceSession.ts`) — New**
+   - Daily batch attendance header: `instituteId`, `branchId`, `classBatchId`, `dateKey` (`YYYY-MM-DD`), `sessionDate` (`Date`), `markedByUserId`, `teacherId?`, `notes?`, `status` (`'SUBMITTED' | 'LOCKED'`).
+   - Unique index on `{ instituteId: 1, classBatchId: 1, dateKey: 1 }`.
+
+3. **`AttendanceRecord` (`server/src/models/AttendanceRecord.ts`) — New**
+   - Per-student daily status: `instituteId`, `branchId`, `classBatchId`, `sessionId`, `studentId`, `dateKey`, `sessionDate`, `status` (`'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED'`), `remarks?`, `markedByUserId`.
+   - Unique index on `{ sessionId: 1, studentId: 1 }` and compound index on `{ instituteId: 1, studentId: 1, dateKey: -1 }`.
+
+4. **`StudentFeedback` (`server/src/models/StudentFeedback.ts`) — New**
+   - Periodic or subject-specific teacher/coaching review complementing per-exam `StudentMark.remarks`:
+     - `instituteId`, `branchId`, `studentId`, `classBatchId?`, `subjectId?`, `teacherId?`, `authorUserId`, `authorRole` (`'OWNER' | 'TEACHER'`)
+     - `periodLabel?`, `category` (`'ACADEMIC' | 'BEHAVIOR' | 'ATTENDANCE' | 'GENERAL'`), `sentiment` (`'POSITIVE' | 'NEUTRAL' | 'NEEDS_ATTENTION'`)
+     - `ratings?`: `{ discipline?: number; participation?: number; homework?: number }` (`1..5`)
+     - `title`, `comment`, `visibility` (`'PARENT_ONLY' | 'PARENT_AND_STUDENT'`), `publishedAt`
+   - Index on `{ instituteId: 1, studentId: 1, publishedAt: -1 }`.
+
+5. **`ParentNotification` (`server/src/models/ParentNotification.ts`) — New**
+   - In-app notifications for Parent users:
+     - `instituteId`, `branchId`, `parentUserId`, `studentId`
+     - `type`: `'FEE_DUE' | 'FEE_OVERDUE' | 'ATTENDANCE_ABSENT' | 'MARKS_PUBLISHED' | 'FEEDBACK_ADDED' | 'TIMETABLE_UPDATED'` *(no `NOTE_ADDED`)*
+     - `title`, `body`, `referenceType?` (`'STUDENT_FEE' | 'ATTENDANCE' | 'ASSESSMENT' | 'FEEDBACK' | 'TIMETABLE'`), `referenceId?`, `upiLink?`, `readAt?`
+   - Index on `{ instituteId: 1, parentUserId: 1, readAt: 1, createdAt: -1 }`.
+   - Update `PaymentReminderJob` (`notification.service.ts`) so when `recipientTargets` includes `'GUARDIAN'` and the student has `ACTIVE` `GuardianLink` records, each linked `parentUserId` receives a synced `ParentNotification` (with `upiLink`).
+
+6. **Dev Seed Data (`server/src/scripts/dev-memory.ts`) — Additive**
+   - Keep existing `OWNER` (`owner@keyspex.local`) and `STUDENT` (`KSPX-0001`) intact.
+   - Seed `ClassworkTask` items (classwork + homework) across the current month for Student Calendar.
+   - Add a 2nd linked sibling student (`KSPX-0002`, sharing the same `guardianPhone`) and demo Parent `KSPX-P-0001` (`ParentPass!2026` in `__DEV__`).
+   - Seed 25–30 days of `AttendanceSession` + `AttendanceRecord` entries (`PRESENT`, `ABSENT`, `LATE`, `EXCUSED`), multiple `StudentFeedback` reviews across subjects/categories, plus `ParentNotification` entries.
+
+### 5.3 Parent API Endpoints (`/api/v1/parent/*`)
+
+All routes require `authenticate` and `requireParentContext`. Every child route enforces `assertParentChildAccess(req.parentAuth, req.params.studentId)`. Study notes/materials endpoints are intentionally omitted.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/parent/children` | List all linked children (`GuardianLink` + branch/batch/enrollment summary) and unread notification count. |
+| `GET` | `/api/v1/parent/profile` | Parent user info, institute info, and all linked children metadata. |
+| `GET` | `/api/v1/parent/children/:studentId/home` | Child overview: today's attendance status, next/ongoing class, upcoming exam, fee-due alert, overall marks %, latest review, and unread count. |
+| `GET` | `/api/v1/parent/children/:studentId/calendar` | Monthly **Attendance + Exam Dates** calendar (`?month=YYYY-MM&filter=ALL|ATTENDANCE|EXAMS&status=`), monthly attendance stats (`present`, `absent`, `late`, `excused`, `attendancePct`), specific date check (`?date=YYYY-MM-DD`), and chronological records. |
+| `GET` | `/api/v1/parent/children/:studentId/academics/marks` | Overall average, subject breakdown, trend series, and paginated exam/test scores with teacher exam remarks (`?subjectId=&examType=&page=&limit=`). |
+| `GET` | `/api/v1/parent/children/:studentId/academics/reviews` | Paginated `StudentFeedback` reviews & behavioral/academic ratings (`?category=&subjectId=&page=&limit=`). |
+| `GET` | `/api/v1/parent/children/:studentId/academics/timetable` | Weekly `ACTIVE` timetable for the child's `classBatchId` (`?dayOfWeek=`). |
+| `GET` | `/api/v1/parent/children/:studentId/fees` | Fee summary (`totalPayablePaise`, `totalPaidPaise`, `outstandingPaise`, `overduePaise`), installments, full payment/reversal ledger, and `upiLink` when due. |
+| `GET` | `/api/v1/parent/children/:studentId/payments/:paymentId/receipt` | Verified structured receipt payload (receipt number, institute/branch details, student code/name, fee title, amount, method, date, reference) for display & sharing. |
+| `GET` | `/api/v1/parent/notifications` | Paginated `ParentNotification` inbox (`?studentId=&unreadOnly=&page=&limit=`) + unread count. |
+| `PATCH` | `/api/v1/parent/notifications/:notificationId/read` | Mark a single parent notification as read. |
+| `POST` | `/api/v1/parent/notifications/read-all` | Mark all unread parent notifications as read. |
+
+---
+
+## 6. Parent UI & Glassmorphic Minimalism (`mobile/src/app/(parent)/`)
+
+### 6.1 Visual & Performance Principles
+- **Palette (`mobile/src/theme/tokens.ts`):** Primary Blue (`#1769D2`), Deep Blue (`#124A9C`), Light Background (`#F3F7FC`), White (`#FFFFFF`), Accent Orange (`#FF9638`), Success (`#16865B`), Warning (`#D98A19`), Error (`#D64545`).
+- **Selective Glassmorphism:** Use `GlassCard` (`expo-blur` on iOS/Android, translucent `Palette.glassSurface` fallback on Web) **strictly** for hero summary cards and the floating bottom tab bar (`(tabs)/_layout.tsx`) so the UI feels airy, modern, and legible.
+- **High-FPS Minimalist Lists:** Render dense lists (calendar day events, exam rows, review cards, timetable slots, installments, payment ledger) inside crisp `SurfaceCard` (`#FFFFFF`, `#E2EAF3` border) with `FlatList` / memoized rows—avoid nesting `BlurView` inside scroll items so scrolling stays smooth on mid-range Android devices.
+- **Clarity & Breathing Room:** Maximum 2–3 key data points per row, generous `Spacing` (`16px`–`20px`), `StatusBadge` (icon + label), `AnimatedPressable` (`160ms` press feedback), static subtle header tint shapes (no looping animations), and consistent `LoadingSkeleton` / `EmptyState` / `ErrorState` on every view.
+
+### 6.2 Shared Top Header & Child Switcher
+Rendered across all 4 Parent tabs (`ParentHeader`):
+- **Left:** Active Child Switcher pill showing child's initials avatar, full name, and `studentCode · batchName`. If 2+ children are linked via `GuardianLink`, tapping opens a clean bottom sheet to switch `selectedChildId` (automatically updating all child-scoped TanStack Query caches).
+- **Right:** Notification Bell with unread count badge (`→ /(parent)/notifications`) and Profile button (`→ /(parent)/profile`).
+
+### 6.3 4 Floating Glass Bottom Tabs (`mobile/src/app/(parent)/(tabs)/_layout.tsx`)
+
+1. **Home (`index.tsx`)**
+   - **Fee-Due Alert Card** when `outstandingPaise > 0` (taps directly to `fees.tsx`).
+   - **Hero `GlassCard`:** Today's Attendance Status pill (`Present`, `Absent`, `Late`, `Not Marked Yet`) + Today's Next/Ongoing Class + upcoming Exam badge if scheduled soon.
+   - **Quick Metrics Row:** Two balanced `SurfaceCard` tiles for **Monthly Attendance %** (taps to `calendar.tsx`) and **Overall Marks %** (taps to `academics.tsx`).
+   - **Latest Updates:** Clean 2–3 item feed of newest Teacher Review, Exam Score, or Attendance update.
+
+2. **Calendar (`calendar.tsx`)**
+   - **Monthly Summary `GlassCard`:** Attendance percentage, Present / Absent / Late / Excused counts, Upcoming Exams count, and month selector (`< Prev` | `Month Year` | `Next >`).
+   - **Interactive Monthly Calendar Grid (`CalendarGrid`):** Compact 7-column calendar with color-coded status dots (`#16865B` Present, `#D64545` Absent, `#D98A19` Late, `#1769D2` Excused, `#FF9638` Exam Date). Tapping any date updates the **Selected Day Detail** card showing:
+     - **Attendance Status** for that day (*"Present"*, *"Absent"*, *"Late"*, *"Excused"*, or *"No attendance recorded"*) + teacher remark.
+     - **Exam(s) on that Date** (exam title, subject, exam type, max marks), if any.
+   - **Chronological Activity List:** Filter chips (`All`, `Exams`, `Present`, `Absent`, `Late`, `Excused`) + crisp `SurfaceCard` rows.
+
+3. **Academics (`academics.tsx`)** *(No Notes section)*
+   - Clean top **Segmented Pill Switcher** with 2 focused sub-views:
+     - **Exams & Reviews (Default):**
+       - **Exams / Tests & Marks Section:** Performance summary `GlassCard` (overall %, tests taken, top subject), `react-native-svg` progress trend chart (`0–100%`), subject & exam-type filter chips (`Class Test`, `Quiz`, `Midterm`, `Final`, `Assignment`), and paginated test cards showing score, percentage, absent badge, and exam remarks.
+       - **Performance & Teacher Reviews Section:** `StudentFeedback` cards displaying category badge (`Academic`, `Behavior`, `Attendance`, `General`), sentiment pill, optional ratings (`Discipline`, `Participation`, `Homework`), author name, period label, and feedback comment.
+     - **Timetable:** Horizontal Mon–Sun day selector (defaults to current weekday) + crisp `SurfaceCard` class slots (time range, subject, teacher, room).
+
+4. **Fees (`fees.tsx`)**
+   - **Fee Summary `GlassCard`:** Total Payable, Paid, Outstanding, and Overdue amounts in INR.
+   - **"Pay via UPI App" Primary Action:** Opens `upi://pay?...` via `expo-linking` when `outstandingPaise > 0` and `upiLink` is available, with clear helper text: *"Opens your UPI app to initiate payment. Balance updates after institute verification."*
+   - **Installment Schedule:** `SurfaceCard` list with due dates, amounts, and `StatusBadge` (`PAID`, `PARTIAL`, `PENDING`, `OVERDUE`).
+   - **Payment History & Shareable Receipts:** Chronological ledger of `PAYMENT` and `REVERSAL` entries. Tapping any `PAYMENT` row opens a crisp **Receipt Sheet** (`ReceiptSheet`) showing receipt number, student & parent details, fee title, paid amount, payment method, date, and a **"Share Receipt"** button (`Share` / formatted receipt export).
+
+### 6.4 Header / Push Screens (`mobile/src/app/(parent)/`)
+- **Notifications (`notifications.tsx`):** Filter (`All` / `Unread`), `"Mark all read"`, child badge on multi-child alerts, and tap-to-open deep links to `Fees`, `Calendar`, or `Academics (Marks/Reviews/Timetable)`.
+- **Profile (`profile.tsx`):** Parent name, `loginId`, phone, institute name, list of all linked children (with enrollment status & batch), `"Change Password"` link, and `"Sign Out"` action (revokes refresh token and clears `credentialStorage` + `selectedChildId`).
+
+---
+
+## 7. Build Plan & Verification
+
+Implement one phase at a time; run verification after each phase and confirm existing `OWNER` and `STUDENT` suites remain green.
+
+### Phase S6 — Student Calendar & Classwork/Homework (Pre-Parent)
+- Create `ClassworkTask` model (`server/src/models/ClassworkTask.ts`), seed sample classwork/homework in `dev-memory.ts`, and add `GET /api/v1/student/calendar` in `student-portal` (aggregating `Assessment` exam dates, `TimetableEntry` slots, and `ClassworkTask` items).
+- Build shared `CalendarGrid` (`mobile/src/components/ui/CalendarGrid.tsx`), add `useStudentCalendar`, add Calendar icon button in `StudentHeader`, and implement `(student)/calendar.tsx`.
+- **Done when:** Student can inspect any month/day on the calendar to view exams, timetable classes, and classwork/homework, and all existing `OWNER` & `STUDENT` tests pass.
+
+### Phase P1 — Parent Auth, `GuardianLink` & Owner Provisioning
+- Add `Institute.settings.parentCodeNextSeq`, `ParentAuthContext`, `requireParentContext`, and `assertParentChildAccess`.
+- Implement `POST /api/v1/students/:studentId/parent-credentials` (normalized phone matching, auto-linking siblings in `GuardianLink`, one-time `temporaryCredentialNotice`, optional SMS/WhatsApp dispatch) and additive `parentCredentialStatus` in `GET /api/v1/students/:studentId`.
+- Add the **"Parent Portal Access"** card in `mobile/src/app/(owner)/students/[studentId].tsx`.
+- **Done when:** Owner can issue/reset parent credentials, siblings sharing a `guardianPhone` auto-link to one Parent `User`, Parent can log in & complete first-login password change, and all existing `OWNER` & `STUDENT` tests pass.
+
+### Phase P2 — Attendance, `StudentFeedback`, `ParentNotification`, APIs & Seed Data
+- Create `AttendanceSession`, `AttendanceRecord`, `StudentFeedback`, and `ParentNotification` models.
+- Implement `/api/v1/parent/*` routes and service (`parent-portal`), including `/calendar` (attendance + exam dates), `/academics/marks`, `/academics/reviews`, `/academics/timetable`, `/fees`, and `/payments/:paymentId/receipt` (no study notes/materials routes).
+- Sync `PaymentReminderJob` (`GUARDIAN` target) into `ParentNotification` and extend `dev-memory.ts` with demo Parent `KSPX-P-0001`, 2nd linked child `KSPX-0002`, attendance history, and teacher reviews.
+- **Done when:** Supertest suite verifies strict `GuardianLink` isolation, inactive-child blocking, calendar attendance & exam date lookups, feedback visibility, and receipt payloads.
+
+### Phase P3 — Mobile Auth Routing, Child Switcher & Parent Shell
+- Update `_layout.tsx`, `index.tsx`, `login.tsx` (allow `PARENT` + `__DEV__` Parent quick-fill), and `authStore.ts` (`selectedChildId`).
+- Build `parentApi.ts`, `useParentData.ts`, `ParentHeader` with `ChildSwitcher` bottom sheet, and `(parent)/_layout.tsx` + `(tabs)/_layout.tsx` (4 floating glass tabs: `Home`, `Calendar`, `Academics`, `Fees`).
+- **Done when:** `OWNER`, `STUDENT`, and `PARENT` sessions route cleanly and switching children updates queries seamlessly.
+
+### Phase P4 — Parent Home & Calendar Screens
+- Implement `(parent)/(tabs)/index.tsx` and `(parent)/(tabs)/calendar.tsx` reusing shared `CalendarGrid` to display child attendance statuses and exam dates per day, plus filterable activity logs.
+- **Done when:** Daily attendance + exam date lookups and monthly summaries render smoothly with loading, empty, and error states.
+
+### Phase P5 — Parent Academics (Exams, Reviews, Timetable), Fees/Receipts, Notifications & Profile
+- Implement `(parent)/(tabs)/academics.tsx` (2-part segmented view: Exams & Marks + Reviews, and Timetable — no Notes), `(parent)/(tabs)/fees.tsx` (UPI launcher + Ledger + `ReceiptSheet` sharing), `notifications.tsx`, and `profile.tsx`.
+- **Done when:** All typecheck, lint, unit/integration tests, and builds pass across `server/` and `mobile/` with zero regressions to `OWNER` or `STUDENT`.
+
+### Verification Commands (Repo Root)
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+---
+
+## 8. Deferred Decisions (Do Not Build Yet)
+
+- **Teacher View (`TEACHER`):** Teacher portal login/tabs, mark-entry UI, classwork/homework composer (will write directly to `ClassworkTask`), attendance marking UI (will write directly to `AttendanceSession` / `AttendanceRecord`), and review composer UI (will write directly to `StudentFeedback`).
+- **Owner Attendance / Feedback / Classwork Management UI:** Optional future Owner screens; current scope focuses on Student Calendar (`S6`) and Parent View (`P1`–`P5`) without altering existing Owner tabs.
+- **Production Services:** Live WhatsApp BSP / DLT SMS templates, S3/R2 storage configuration, and verified payment gateway webhooks.

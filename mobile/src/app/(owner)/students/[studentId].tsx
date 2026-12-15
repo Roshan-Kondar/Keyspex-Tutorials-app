@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Bell, CreditCard, Phone, Plus, RotateCcw } from 'lucide-react-native';
+import { Bell, CreditCard, KeyRound, Phone, Plus, RotateCcw, Share2 } from 'lucide-react-native';
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AppButton } from '@/components/ui/AppButton';
 import { GlassCard, SurfaceCard } from '@/components/ui/GlassCard';
 import { ErrorState, LoadingSkeleton } from '@/components/ui/StateView';
@@ -10,14 +10,167 @@ import { useOwnerMutations, useStudentDetail } from '@/hooks/useOwnerData';
 import { getErrorMessage } from '@/lib/apiClient';
 import { ownerApi } from '@/services/ownerApi';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
+import type {
+  ParentCredentialsResult,
+  StudentCredentialsResult
+} from '@/types/api';
 import { formatDateShort, formatInrFromPaise } from '@/utils/format';
+
+type CredentialNotice =
+  | StudentCredentialsResult['temporaryCredentialNotice']
+  | ParentCredentialsResult['temporaryCredentialNotice'];
+
+interface PortalCredentialCardProps {
+  title: string;
+  loginLabel: string;
+  extraMeta?: string;
+  provisioned: boolean;
+  mustChangePassword: boolean;
+  roleLabel: string;
+  notice: CredentialNotice | null;
+  isPending: boolean;
+  onIssue: (sendVia: 'NONE' | 'SMS') => void;
+}
+
+function PortalCredentialCard({
+  title,
+  loginLabel,
+  extraMeta,
+  provisioned,
+  mustChangePassword,
+  roleLabel,
+  notice,
+  isPending,
+  onIssue
+}: PortalCredentialCardProps) {
+  return (
+    <SurfaceCard style={styles.card}>
+      <View style={styles.feeTop}>
+        <View style={styles.feeTitleCol}>
+          <Text style={styles.sectionTitle}>{title}</Text>
+          <Text style={styles.subInfo}>Login ID: {loginLabel}</Text>
+          {extraMeta ? <Text style={styles.feeMeta}>{extraMeta}</Text> : null}
+        </View>
+        <StatusBadge
+          label={!provisioned ? 'NOT SET' : mustChangePassword ? 'TEMP PASSWORD' : 'ACTIVE'}
+          tone={!provisioned ? 'neutral' : mustChangePassword ? 'warning' : 'success'}
+        />
+      </View>
+
+      {notice ? (
+        <View style={styles.credBox}>
+          <Text style={styles.credTitle}>One-Time Credentials (Save or Share Now)</Text>
+          <Text selectable style={styles.credLine}>
+            Login ID: {notice.loginId}
+          </Text>
+          <Text selectable style={styles.credLine}>
+            Temp Password: {notice.temporaryPassword}
+          </Text>
+          <Text style={styles.credHint}>
+            {roleLabel} will be asked to set a new password on first login.
+            {notice.deliveryChannel !== 'NONE'
+              ? ` Delivery: ${notice.deliveryChannel} (${notice.deliveryStatus}).`
+              : ''}
+          </Text>
+          <AppButton
+            label="Share Credentials"
+            variant="secondary"
+            icon={<Share2 size={14} color={Palette.primaryBlue} />}
+            onPress={() =>
+              void Share.share({
+                message: `Keyspex Tutorials ${roleLabel} Login\nLogin ID: ${notice.loginId}\nTemporary Password: ${notice.temporaryPassword}\nPlease change your password after signing in.`
+              })
+            }
+            style={styles.inlineBtn}
+          />
+        </View>
+      ) : null}
+
+      <View style={styles.feeActions}>
+        <AppButton
+          label={provisioned ? 'Reset Password' : 'Generate Login'}
+          variant="primary"
+          icon={<KeyRound size={14} color={Palette.white} />}
+          loading={isPending}
+          onPress={() => onIssue('NONE')}
+          style={styles.flexBtn}
+        />
+        <AppButton
+          label="Generate + SMS"
+          variant="secondary"
+          loading={isPending}
+          onPress={() => onIssue('SMS')}
+          style={styles.flexBtn}
+        />
+      </View>
+    </SurfaceCard>
+  );
+}
 
 export default function StudentDetailScreen() {
   const { studentId } = useLocalSearchParams<{ studentId: string }>();
   const router = useRouter();
   const { data, isLoading, isError, error, refetch } = useStudentDetail(studentId ?? '');
-  const { reversePayment } = useOwnerMutations();
+  const { reversePayment, issueStudentCredentials, issueParentCredentials } = useOwnerMutations();
   const [remindingFeeId, setRemindingFeeId] = useState<string | null>(null);
+  const [issuedNotice, setIssuedNotice] = useState<CredentialNotice | null>(null);
+  const [issuedParentNotice, setIssuedParentNotice] = useState<CredentialNotice | null>(null);
+
+  const handleIssueCredentials = (sendVia: 'NONE' | 'SMS') => {
+    if (!studentId) return;
+    const alreadyProvisioned = data?.student.credentialStatus?.provisioned;
+    const execute = () => {
+      void issueStudentCredentials
+        .mutateAsync({ studentId, sendVia })
+        .then((res) => {
+          setIssuedNotice(res.temporaryCredentialNotice);
+        })
+        .catch((err) => {
+          Alert.alert('Credential Error', getErrorMessage(err));
+        });
+    };
+
+    if (alreadyProvisioned) {
+      Alert.alert(
+        'Reset Student Password?',
+        'This generates a new temporary password and signs out any active student session.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Reset Password', onPress: execute }
+        ]
+      );
+    } else {
+      execute();
+    }
+  };
+
+  const handleIssueParentCredentials = (sendVia: 'NONE' | 'SMS') => {
+    if (!studentId) return;
+    const alreadyProvisioned = data?.student.parentCredentialStatus?.provisioned;
+    const execute = () => {
+      void issueParentCredentials
+        .mutateAsync({ studentId, sendVia })
+        .then((res) => {
+          setIssuedParentNotice(res.temporaryCredentialNotice);
+        })
+        .catch((err) => {
+          Alert.alert('Parent Credential Error', getErrorMessage(err));
+        });
+    };
+
+    if (alreadyProvisioned) {
+      Alert.alert(
+        'Reset Parent Password?',
+        'This generates a new temporary password for the linked parent account and signs out active parent sessions.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Reset Password', onPress: execute }
+        ]
+      );
+    } else {
+      execute();
+    }
+  };
 
   const handleReminder = async (studentFeeId: string) => {
     setRemindingFeeId(studentFeeId);
@@ -133,6 +286,35 @@ export default function StudentDetailScreen() {
         </Text>
         <Text style={styles.subInfo}>Admitted: {formatDateShort(student.admissionDate)}</Text>
       </SurfaceCard>
+
+      <PortalCredentialCard
+        title="Student Portal Access"
+        loginLabel={student.credentialStatus?.loginId ?? student.studentCode}
+        provisioned={Boolean(student.credentialStatus?.provisioned)}
+        mustChangePassword={Boolean(student.credentialStatus?.mustChangePassword)}
+        roleLabel="Student"
+        notice={issuedNotice}
+        isPending={issueStudentCredentials.isPending}
+        onIssue={handleIssueCredentials}
+      />
+
+      <PortalCredentialCard
+        title="Parent Portal Access"
+        loginLabel={student.parentCredentialStatus?.loginId ?? 'Auto-generated on issue'}
+        extraMeta={
+          student.parentCredentialStatus?.provisioned
+            ? `Linked to ${student.parentCredentialStatus.linkedChildrenCount} ${
+                student.parentCredentialStatus.linkedChildrenCount === 1 ? 'child' : 'children'
+              } (${student.guardianPhone})`
+            : `Guardian: ${student.guardianName} (${student.guardianPhone})`
+        }
+        provisioned={Boolean(student.parentCredentialStatus?.provisioned)}
+        mustChangePassword={Boolean(student.parentCredentialStatus?.mustChangePassword)}
+        roleLabel="Parent"
+        notice={issuedParentNotice}
+        isPending={issueParentCredentials.isPending}
+        onIssue={handleIssueParentCredentials}
+      />
 
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Fee Obligations</Text>
@@ -323,6 +505,17 @@ const styles = StyleSheet.create({
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   infoText: { ...Typography.bodyStrong, color: Palette.textPrimary },
   subInfo: { ...Typography.body, color: Palette.textSecondary },
+  credBox: {
+    backgroundColor: Palette.softOrange,
+    borderWidth: 1,
+    borderColor: Palette.orangeBorder,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    gap: 4
+  },
+  credTitle: { ...Typography.caption, color: Palette.deepOrange, fontWeight: '700' },
+  credLine: { ...Typography.bodyStrong, color: Palette.deepBlue },
+  credHint: { ...Typography.caption, color: Palette.textSecondary, marginTop: 2 },
   emptyText: { ...Typography.body, color: Palette.textSecondary },
   feeTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.sm },
   feeTitleCol: { flex: 1, gap: 2 },
