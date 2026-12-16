@@ -165,6 +165,7 @@ export function useManagedUsers(params: {
   classBatchId?: string;
   status?: ManagedCredentialStatus | 'ALL';
   search?: string;
+  sortOrder?: 'asc' | 'desc';
   page?: number;
   limit?: number;
 }) {
@@ -176,8 +177,9 @@ export function useManagedUsers(params: {
     classBatchId: params.classBatchId ?? 'ALL',
     status: params.status ?? 'ALL',
     search: params.search?.trim() || undefined,
+    sortOrder: params.sortOrder ?? 'asc',
     page: params.page ?? 1,
-    limit: params.limit ?? 100
+    limit: params.limit ?? 200
   };
   return useQuery({
     queryKey: queryKeys.managedUsers(queryParams),

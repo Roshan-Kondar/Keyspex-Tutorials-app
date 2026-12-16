@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { apiClient, getApiBaseUrl } from '@/lib/apiClient';
 import { credentialStorage } from '@/lib/storage';
 import type {
@@ -45,6 +46,8 @@ export interface ImportRowPreviewItem {
     classBatchCode?: string;
     admissionDate?: string;
     notes?: string;
+    qualification?: string;
+    branchCodes?: string;
   };
   status: 'VALID' | 'INVALID' | 'DUPLICATE';
   rowErrors: string[];
@@ -53,12 +56,14 @@ export interface ImportRowPreviewItem {
 
 export interface ImportJobResult {
   jobId: string;
+  importType?: 'STUDENT' | 'TEACHER';
   status: 'PREVIEW' | 'CONFIRMED' | 'FAILED';
   mode: 'TEMPLATE' | 'FLEXIBLE_MAPPING';
   importBehavior: 'CREATE_ONLY' | 'UPDATE_EXISTING';
   detectedHeaders: string[];
   suggestedMapping?: Record<string, string>;
   columnMapping: Record<string, string>;
+  classesToCreate?: { code: string; name: string }[];
   summary: {
     total: number;
     valid: number;
@@ -68,6 +73,10 @@ export interface ImportJobResult {
     updated: number;
     skipped: number;
     failed: number;
+    classesCreated?: number;
+    studentCredentialsCreated?: number;
+    parentCredentialsCreated?: number;
+    teacherCredentialsCreated?: number;
   };
   rows: ImportRowPreviewItem[];
 }
@@ -251,7 +260,10 @@ export const ownerApi = {
     return res.data.data;
   },
 
-  async getTemplateDownloadInfo(format: 'csv' | 'xlsx'): Promise<{
+  async getTemplateDownloadInfo(
+    format: 'csv' | 'xlsx',
+    importType: 'STUDENT' | 'TEACHER' = 'STUDENT'
+  ): Promise<{
     url: string;
     headers: Record<string, string>;
   }> {
@@ -261,7 +273,40 @@ export const ownerApi = {
       headers.Authorization = `Bearer ${accessToken}`;
     }
     return {
-      url: `${getApiBaseUrl()}/students/import/template?format=${format}`,
+      url: `${getApiBaseUrl()}/students/import/template?format=${format}&importType=${importType}`,
+      headers
+    };
+  },
+
+  async getImportTemplateBuffer(
+    format: 'csv' | 'xlsx',
+    importType: 'STUDENT' | 'TEACHER' = 'STUDENT'
+  ): Promise<Blob> {
+    const res = await apiClient.get<Blob>('/students/import/template', {
+      params: { format, importType },
+      responseType: 'blob'
+    });
+    return res.data;
+  },
+
+  async getImportCredentialsCsvText(jobId: string): Promise<string> {
+    const res = await apiClient.get<string>(`/students/import/${jobId}/credentials.csv`, {
+      responseType: 'text'
+    });
+    return res.data;
+  },
+
+  async getImportCredentialsDownloadInfo(jobId: string): Promise<{
+    url: string;
+    headers: Record<string, string>;
+  }> {
+    const { accessToken } = await credentialStorage.getTokens();
+    const headers: Record<string, string> = {};
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    return {
+      url: `${getApiBaseUrl()}/students/import/${jobId}/credentials.csv`,
       headers
     };
   },
@@ -269,23 +314,33 @@ export const ownerApi = {
   async previewStudentImport(params: {
     branchId: string;
     defaultClassBatchId?: string;
+    importType?: 'STUDENT' | 'TEACHER';
     mode: 'TEMPLATE' | 'FLEXIBLE_MAPPING';
     importBehavior: 'CREATE_ONLY' | 'UPDATE_EXISTING';
     file: { uri: string; name: string; type: string };
   }): Promise<ImportJobResult> {
     const formData = new FormData();
     formData.append('branchId', params.branchId);
+    if (params.importType) {
+      formData.append('importType', params.importType);
+    }
     if (params.defaultClassBatchId) {
       formData.append('defaultClassBatchId', params.defaultClassBatchId);
     }
     formData.append('mode', params.mode);
     formData.append('importBehavior', params.importBehavior);
-    // React Native FormData file part
-    formData.append('file', {
-      uri: params.file.uri,
-      name: params.file.name,
-      type: params.file.type
-    } as unknown as Blob);
+
+    if (Platform.OS === 'web') {
+      const resp = await fetch(params.file.uri);
+      const blob = await resp.blob();
+      formData.append('file', blob, params.file.name);
+    } else {
+      formData.append('file', {
+        uri: params.file.uri,
+        name: params.file.name,
+        type: params.file.type
+      } as unknown as Blob);
+    }
 
     const res = await apiClient.post<ApiSuccessResponse<ImportJobResult>>(
       '/students/import/preview',
@@ -375,6 +430,7 @@ export const ownerApi = {
   }): Promise<{
     teacher: TeacherItem;
     temporaryCredentialNotice: {
+      loginId?: string;
       email: string;
       temporaryPassword: string;
       mustChangePassword: boolean;
@@ -385,6 +441,7 @@ export const ownerApi = {
       ApiSuccessResponse<{
         teacher: TeacherItem;
         temporaryCredentialNotice: {
+          loginId?: string;
           email: string;
           temporaryPassword: string;
           mustChangePassword: boolean;
@@ -573,6 +630,7 @@ export const ownerApi = {
     classBatchId?: string;
     status?: ManagedCredentialStatus | 'ALL';
     search?: string;
+    sortOrder?: 'asc' | 'desc';
     page?: number;
     limit?: number;
   }): Promise<ManagedUsersResponse> {
@@ -613,6 +671,7 @@ export const ownerApi = {
     classBatchId?: string;
     status?: ManagedCredentialStatus | 'ALL';
     search?: string;
+    sortOrder?: 'asc' | 'desc';
   }): Promise<string> {
     const res = await apiClient.get<string>('/owner/users/export.csv', {
       params,
@@ -627,6 +686,7 @@ export const ownerApi = {
     classBatchId?: string;
     status?: ManagedCredentialStatus | 'ALL';
     search?: string;
+    sortOrder?: 'asc' | 'desc';
   }): Promise<{ url: string; headers: Record<string, string> }> {
     const { accessToken } = await credentialStorage.getTokens();
     const headers: Record<string, string> = {};
@@ -639,6 +699,7 @@ export const ownerApi = {
     if (params.classBatchId) qs.set('classBatchId', params.classBatchId);
     if (params.status) qs.set('status', params.status);
     if (params.search?.trim()) qs.set('search', params.search.trim());
+    if (params.sortOrder) qs.set('sortOrder', params.sortOrder);
     return {
       url: `${getApiBaseUrl()}/owner/users/export.csv?${qs.toString()}`,
       headers

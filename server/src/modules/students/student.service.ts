@@ -56,10 +56,78 @@ export interface UpdateStudentInput {
   notes?: string;
 }
 
+export function buildClassStudentCodeBase(institutePrefix: string, classBatchCode: string): string {
+  const cleanInst = institutePrefix.trim().toUpperCase() || 'KSPX';
+  const cleanClass =
+    classBatchCode
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'CLS';
+  const maxClassLen = Math.max(6, 40 - cleanInst.length - 6);
+  return `${cleanInst}-${cleanClass.slice(0, maxClassLen)}`;
+}
+
+export function getNextSequenceForBase(basePrefix: string, existingCodes: Iterable<string>): number {
+  const escaped = basePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^${escaped}-(\\d+)$`, 'i');
+  let maxSeq = 0;
+  for (const code of existingCodes) {
+    const match = pattern.exec(code.trim());
+    if (match?.[1]) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxSeq) {
+        maxSeq = parsed;
+      }
+    }
+  }
+  return maxSeq + 1;
+}
+
+export function formatClassStudentCode(basePrefix: string, seq: number): string {
+  return `${basePrefix}-${String(seq).padStart(3, '0')}`;
+}
+
 export async function generateNextStudentCode(
   instituteId: string,
-  session?: mongoose.ClientSession | null
+  session?: mongoose.ClientSession | null,
+  classBatchCode?: string | null
 ): Promise<string> {
+  if (classBatchCode?.trim()) {
+    const institute = await InstituteModel.findById(instituteId)
+      .select('settings.studentCodePrefix')
+      .session(session ?? null)
+      .lean();
+    if (!institute) {
+      throw new AppError(404, 'INSTITUTE_NOT_FOUND', 'Institute not found');
+    }
+    const prefix = institute.settings?.studentCodePrefix || 'KSPX';
+    const basePrefix = buildClassStudentCodeBase(prefix, classBatchCode);
+    const escaped = basePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const existing = await StudentModel.find({
+      instituteId,
+      studentCode: new RegExp(`^${escaped}-\\d+$`, 'i')
+    })
+      .select('studentCode')
+      .session(session ?? null)
+      .lean();
+
+    const nextSeq = getNextSequenceForBase(
+      basePrefix,
+      existing.map((s) => s.studentCode)
+    );
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const candidate = formatClassStudentCode(basePrefix, nextSeq + attempt);
+      const exists = await StudentModel.exists({ instituteId, studentCode: candidate }).session(
+        session ?? null
+      );
+      if (!exists) {
+        return candidate;
+      }
+    }
+    throw new AppError(409, 'STUDENT_CODE_EXHAUSTED', 'Unable to allocate unique student code');
+  }
+
   for (let attempt = 0; attempt < 50; attempt += 1) {
     // TODO — product decision required: finalize student-code format/rules (Context.md §7)
     const institute = await InstituteModel.findByIdAndUpdate(
@@ -337,7 +405,7 @@ export async function createStudent(input: CreateStudentInput) {
 
     const code = input.studentCode?.trim()
       ? input.studentCode.trim().toUpperCase()
-      : await generateNextStudentCode(input.instituteId, session);
+      : await generateNextStudentCode(input.instituteId, session, batch?.code);
 
     const duplicate = await StudentModel.exists({
       instituteId: input.instituteId,

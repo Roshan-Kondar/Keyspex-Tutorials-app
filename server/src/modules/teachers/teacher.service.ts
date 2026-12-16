@@ -7,6 +7,7 @@ import { AppError } from '../../middleware/errorHandler.js';
 import { BranchModel } from '../../models/Branch.js';
 import { ClassBatchModel } from '../../models/ClassBatch.js';
 import type { AccountStatus } from '../../models/enums.js';
+import { InstituteModel } from '../../models/Institute.js';
 import { RefreshTokenModel } from '../../models/RefreshToken.js';
 import { SubjectModel } from '../../models/Subject.js';
 import { TeacherAssignmentModel } from '../../models/TeacherAssignment.js';
@@ -55,8 +56,15 @@ export async function listTeachers(params: {
   const profiles = await TeacherProfileModel.find(filter)
     .sort({ createdAt: -1 })
     .populate<{
-      userId: { _id: mongoose.Types.ObjectId; name: string; email: string; phone?: string; status: AccountStatus };
-    }>('userId', 'name email phone status')
+      userId: {
+        _id: mongoose.Types.ObjectId;
+        name: string;
+        email: string;
+        loginId?: string;
+        phone?: string;
+        status: AccountStatus;
+      };
+    }>('userId', 'name email loginId phone status')
     .populate<{ branchIds: Array<{ _id: mongoose.Types.ObjectId; name: string; code: string }> }>(
       'branchIds',
       'name code'
@@ -95,10 +103,12 @@ export async function listTeachers(params: {
       if (!searchLower) return true;
       const name = p.userId?.name?.toLowerCase() ?? '';
       const email = p.userId?.email?.toLowerCase() ?? '';
+      const loginId = p.userId?.loginId?.toLowerCase() ?? '';
       const phone = p.userId?.phone?.toLowerCase() ?? '';
       return (
         name.includes(searchLower) ||
         email.includes(searchLower) ||
+        loginId.includes(searchLower) ||
         phone.includes(searchLower)
       );
     })
@@ -110,6 +120,7 @@ export async function listTeachers(params: {
         userId: p.userId?._id ? p.userId._id.toString() : String(p.userId),
         name: p.userId?.name ?? 'Teacher',
         email: p.userId?.email ?? '',
+        loginId: p.userId?.loginId,
         phone: p.userId?.phone,
         qualification: p.qualification,
         status: p.status,
@@ -138,6 +149,33 @@ export async function listTeachers(params: {
     });
 }
 
+async function generateNextTeacherLoginId(
+  instituteId: string,
+  session?: mongoose.ClientSession | null
+): Promise<string> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const institute = await InstituteModel.findByIdAndUpdate(
+      instituteId,
+      { $inc: { 'settings.teacherCodeNextSeq': 1 } },
+      { session: session ?? undefined, returnDocument: 'before' }
+    ).lean();
+
+    if (!institute) {
+      throw new AppError(404, 'INSTITUTE_NOT_FOUND', 'Institute not found');
+    }
+    const prefix = institute.settings?.studentCodePrefix || 'KSPX';
+    const seq = institute.settings?.teacherCodeNextSeq ?? 1;
+    const candidate = `${prefix}-T-${String(seq).padStart(4, '0')}`;
+
+    const exists = await UserModel.exists({ loginId: candidate }).session(session ?? null);
+    if (!exists) {
+      return candidate;
+    }
+  }
+
+  throw new AppError(409, 'TEACHER_CODE_EXHAUSTED', 'Unable to allocate unique teacher login ID');
+}
+
 export async function createTeacher(input: CreateTeacherInput) {
   const normalizedEmail = input.email.trim().toLowerCase();
   const exists = await UserModel.exists({ email: normalizedEmail });
@@ -159,11 +197,13 @@ export async function createTeacher(input: CreateTeacherInput) {
   const encryptedPassword = encryptCredentialSecret(rawTempPassword);
 
   return runInTransaction(async (session) => {
+    const loginId = await generateNextTeacherLoginId(input.instituteId, session);
     const [user] = await UserModel.create(
       [
         {
           name: input.name.trim(),
           email: normalizedEmail,
+          loginId,
           phone: input.phone?.trim(),
           passwordHash,
           encryptedPassword,
@@ -222,6 +262,7 @@ export async function createTeacher(input: CreateTeacherInput) {
         userId: user._id.toString(),
         name: user.name,
         email: user.email ?? normalizedEmail,
+        loginId,
         phone: user.phone,
         qualification: profile.qualification,
         status: profile.status,
@@ -234,14 +275,14 @@ export async function createTeacher(input: CreateTeacherInput) {
         assignments: [],
         createdAt: profile.createdAt.toISOString()
       },
-      // Returned once at provisioning time; never persisted in plaintext or returned by GETs.
-      // TODO — product decision required: teacher credential delivery method (SMS / invite link) per Context.md §14
+      // Returned once at provisioning time; encrypted copy stored in vault for Owner User Management.
       temporaryCredentialNotice: {
+        loginId,
         email: user.email ?? normalizedEmail,
         temporaryPassword: rawTempPassword,
         mustChangePassword: true,
         deliveryTodo:
-          'TODO — product decision required: automated SMS/invite delivery channel undecided'
+          'Share Teacher Login ID and temporary password securely or view anytime in User Management.'
       }
     };
   });

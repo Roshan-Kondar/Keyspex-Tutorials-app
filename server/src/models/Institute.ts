@@ -6,6 +6,7 @@ export interface IInstituteSettings {
   studentCodePrefix: string;
   studentCodeNextSeq: number;
   parentCodeNextSeq: number;
+  teacherCodeNextSeq: number;
   // TODO — product decision required: finalize duplicate resolution policy during import (Context.md §14)
   duplicateMatchStrategy: 'CODE_OR_PHONE_NAME' | 'CODE_ONLY';
   upiMerchantVpa?: string;
@@ -45,6 +46,7 @@ const instituteSchema = new Schema<IInstitute>(
       studentCodePrefix: { type: String, default: 'KSPX', trim: true, uppercase: true, maxlength: 12 },
       studentCodeNextSeq: { type: Number, default: 1, min: 1 },
       parentCodeNextSeq: { type: Number, default: 1, min: 1 },
+      teacherCodeNextSeq: { type: Number, default: 1, min: 1 },
       duplicateMatchStrategy: {
         type: String,
         enum: ['CODE_OR_PHONE_NAME', 'CODE_ONLY'],

@@ -89,6 +89,7 @@ export async function provisionOwnerAccount(input: ProvisionOwnerInput) {
             studentCodePrefix: 'KSPX',
             studentCodeNextSeq: 1,
             parentCodeNextSeq: 1,
+            teacherCodeNextSeq: 1,
             duplicateMatchStrategy: 'CODE_OR_PHONE_NAME',
             upiMerchantVpa: getEnv().UPI_MERCHANT_VPA || undefined,
             upiMerchantName: input.instituteName.trim() || getEnv().UPI_MERCHANT_NAME,

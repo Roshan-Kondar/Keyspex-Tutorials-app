@@ -73,6 +73,7 @@ export default function RootLayout() {
           <Stack.Screen name="(auth)" />
           <Stack.Screen name="(owner)" />
           <Stack.Screen name="(portal)" />
+          <Stack.Screen name="(teacher)" />
         </Stack>
       </QueryClientProvider>
     </SafeAreaProvider>

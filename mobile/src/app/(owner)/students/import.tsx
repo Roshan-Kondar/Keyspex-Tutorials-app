@@ -1,7 +1,8 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { CheckCircle2, Download, FileSpreadsheet, Upload } from 'lucide-react-native';
+import { CheckCircle2, Download, FileSpreadsheet, ShieldCheck, Upload } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
   Alert,
@@ -24,7 +25,7 @@ import { useAuthStore } from '@/store/authStore';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { createIdempotencyKey } from '@/utils/format';
 
-const TARGET_FIELDS = [
+const STUDENT_TARGET_FIELDS = [
   { key: 'fullName', label: 'Student Name *' },
   { key: 'phone', label: 'Student Phone *' },
   { key: 'guardianName', label: 'Guardian Name *' },
@@ -37,9 +38,33 @@ const TARGET_FIELDS = [
   { key: 'notes', label: 'Notes' }
 ] as const;
 
-export default function BulkStudentImportScreen() {
+const TEACHER_TARGET_FIELDS = [
+  { key: 'fullName', label: 'Teacher Name *' },
+  { key: 'email', label: 'Email *' },
+  { key: 'phone', label: 'Phone' },
+  { key: 'qualification', label: 'Qualification' },
+  { key: 'branchCodes', label: 'Branch Codes (optional)' }
+] as const;
+
+function triggerWebBlobDownload(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export default function BulkImportScreen() {
+  const router = useRouter();
+  const { type } = useLocalSearchParams<{ type?: string }>();
   const selectedGlobalBranch = useAuthStore((s) => s.selectedBranchId);
   const { data: branches } = useBranches('ACTIVE');
+  const [importType, setImportType] = useState<'STUDENT' | 'TEACHER'>(
+    type === 'TEACHER' ? 'TEACHER' : 'STUDENT'
+  );
   const [branchIdOverride, setBranchIdOverride] = useState<string | null>(null);
   const branchId =
     branchIdOverride ??
@@ -56,14 +81,24 @@ export default function BulkStudentImportScreen() {
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [confirmKey, setConfirmKey] = useState<string>('');
 
+  const activeTargetFields =
+    importType === 'TEACHER' ? TEACHER_TARGET_FIELDS : STUDENT_TARGET_FIELDS;
+
   const handleDownloadTemplate = async (format: 'csv' | 'xlsx') => {
     try {
-      const info = await ownerApi.getTemplateDownloadInfo(format);
       if (Platform.OS === 'web') {
-        Alert.alert('Template Endpoint', `Download from: ${info.url}`);
+        const blob = await ownerApi.getImportTemplateBuffer(format, importType);
+        triggerWebBlobDownload(
+          blob,
+          `keyspex-${importType.toLowerCase()}-import-template.${format}`
+        );
         return;
       }
-      const target = new File(Paths.cache, `keyspex-students-template.${format}`);
+      const info = await ownerApi.getTemplateDownloadInfo(format, importType);
+      const target = new File(
+        Paths.cache,
+        `keyspex-${importType.toLowerCase()}-template.${format}`
+      );
       const downloaded = await File.downloadFileAsync(info.url, target, {
         headers: info.headers,
         idempotent: true
@@ -84,16 +119,16 @@ export default function BulkStudentImportScreen() {
       const { accessToken } = await credentialStorage.getTokens();
       const url = `${getApiBaseUrl()}/students/import/${job.jobId}/errors.csv`;
       if (Platform.OS === 'web') {
-        Alert.alert('Error CSV Endpoint', `Download from: ${url}`);
+        const resp = await fetch(url, {
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+        });
+        const blob = await resp.blob();
+        triggerWebBlobDownload(blob, `import-errors-${job.jobId}.csv`);
         return;
       }
       const target = new File(Paths.cache, `import-errors-${job.jobId}.csv`);
-      const headers: Record<string, string> = {};
-      if (accessToken) {
-        headers.Authorization = `Bearer ${accessToken}`;
-      }
       const downloaded = await File.downloadFileAsync(url, target, {
-        headers,
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
         idempotent: true
       });
       if (await Sharing.isAvailableAsync()) {
@@ -103,6 +138,33 @@ export default function BulkStudentImportScreen() {
       }
     } catch (err) {
       Alert.alert('Download Failed', getErrorMessage(err));
+    }
+  };
+
+  const handleDownloadCredentials = async () => {
+    if (!job) return;
+    try {
+      if (Platform.OS === 'web') {
+        const csvText = await ownerApi.getImportCredentialsCsvText(job.jobId);
+        triggerWebBlobDownload(
+          new Blob([csvText], { type: 'text/csv;charset=utf-8;' }),
+          `keyspex-imported-credentials-${job.jobId}.csv`
+        );
+        return;
+      }
+      const info = await ownerApi.getImportCredentialsDownloadInfo(job.jobId);
+      const target = new File(Paths.cache, `keyspex-imported-credentials-${job.jobId}.csv`);
+      const downloaded = await File.downloadFileAsync(info.url, target, {
+        headers: info.headers,
+        idempotent: true
+      });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(downloaded.uri);
+      } else {
+        Alert.alert('Exported', `Saved credentials CSV to ${downloaded.uri}`);
+      }
+    } catch (err) {
+      Alert.alert('Credentials Export Failed', getErrorMessage(err));
     }
   };
 
@@ -127,7 +189,8 @@ export default function BulkStudentImportScreen() {
       setBusy(true);
       const preview = await ownerApi.previewStudentImport({
         branchId,
-        defaultClassBatchId: defaultBatchId,
+        defaultClassBatchId: importType === 'STUDENT' ? defaultBatchId : undefined,
+        importType,
         mode,
         importBehavior,
         file: {
@@ -172,11 +235,24 @@ export default function BulkStudentImportScreen() {
         confirmKey || createIdempotencyKey('imp')
       );
       setJob(confirmed);
-      await queryClient.invalidateQueries({ queryKey: ['students'] });
-      await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['students'] }),
+        queryClient.invalidateQueries({ queryKey: ['teachers'] }),
+        queryClient.invalidateQueries({ queryKey: ['classes'] }),
+        queryClient.invalidateQueries({ queryKey: ['owner', 'users'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      ]);
+      const classesNote =
+        confirmed.summary.classesCreated && confirmed.summary.classesCreated > 0
+          ? `\nClasses auto-created: ${confirmed.summary.classesCreated}`
+          : '';
+      const credMsg =
+        importType === 'TEACHER'
+          ? `Teacher Logins Created: ${confirmed.summary.teacherCredentialsCreated ?? 0}`
+          : `Student Logins: ${confirmed.summary.studentCredentialsCreated ?? 0}\nParent Logins: ${confirmed.summary.parentCredentialsCreated ?? 0}${classesNote}`;
       Alert.alert(
         'Import Complete',
-        `Created: ${confirmed.summary.created}\nUpdated: ${confirmed.summary.updated}\nSkipped duplicates: ${confirmed.summary.skipped}\nInvalid/Failed: ${confirmed.summary.failed}`
+        `Created: ${confirmed.summary.created}\nUpdated: ${confirmed.summary.updated}\nSkipped duplicates: ${confirmed.summary.skipped}\nInvalid/Failed: ${confirmed.summary.failed}\n\n${credMsg}`
       );
     } catch (err) {
       Alert.alert('Confirm Failed', getErrorMessage(err));
@@ -205,10 +281,40 @@ export default function BulkStudentImportScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <GlassCard variant="blue">
-        <Text style={styles.heroTitle}>Bulk Student Import</Text>
-        <Text style={styles.heroSub}>
-          Upload CSV or Excel (.xlsx), review valid/duplicate/invalid rows, and confirm safely.
+        <Text style={styles.heroTitle}>
+          Bulk {importType === 'TEACHER' ? 'Teacher' : 'Student & Parent'} Import
         </Text>
+        <Text style={styles.heroSub}>
+          Upload CSV or Excel (.xlsx) up to 2,000 rows per batch. Unique Login IDs & passwords are
+          automatically generated and saved to your User Management vault.
+        </Text>
+
+        <View style={styles.typeToggleRow}>
+          {(
+            [
+              { id: 'STUDENT', label: 'Students (+ Parents)' },
+              { id: 'TEACHER', label: 'Teachers' }
+            ] as const
+          ).map((t) => {
+            const active = importType === t.id;
+            return (
+              <TouchableOpacity
+                key={t.id}
+                onPress={() => {
+                  setImportType(t.id);
+                  setJob(null);
+                  setMapping({});
+                }}
+                style={[styles.typeToggleBtn, active && styles.typeToggleBtnActive]}
+              >
+                <Text style={[styles.typeToggleText, active && styles.typeToggleTextActive]}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
         <View style={styles.tplRow}>
           <AppButton
             label="CSV Template"
@@ -229,7 +335,9 @@ export default function BulkStudentImportScreen() {
 
       <SurfaceCard style={styles.card}>
         <Text style={styles.sectionTitle}>1. Target Branch & Import Mode</Text>
-        <Text style={styles.label}>Branch *</Text>
+        <Text style={styles.label}>
+          {importType === 'TEACHER' ? 'Default Branch *' : 'Branch *'}
+        </Text>
         <View style={styles.chipRow}>
           {(branches ?? []).map((b) => {
             const active = branchId === b.id;
@@ -248,32 +356,42 @@ export default function BulkStudentImportScreen() {
           })}
         </View>
 
-        <Text style={styles.label}>Default Batch (Optional)</Text>
-        <View style={styles.chipRow}>
-          <TouchableOpacity
-            onPress={() => setDefaultBatchId(undefined)}
-            style={[styles.chip, defaultBatchId === undefined && styles.chipActive]}
-          >
-            <Text style={[styles.chipText, defaultBatchId === undefined && styles.chipTextActive]}>
-              From File / None
-            </Text>
-          </TouchableOpacity>
-          {(classes ?? [])
-            .filter((c) => c.branchId === branchId)
-            .map((c) => {
-              const active = defaultBatchId === c.id;
-              return (
-                <TouchableOpacity
-                  key={c.id}
-                  onPress={() => setDefaultBatchId(c.id)}
-                  style={[styles.chip, active && styles.chipActive]}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{c.name}</Text>
-                </TouchableOpacity>
-              );
-            })}
-        </View>
+        {importType === 'STUDENT' ? (
+          <>
+            <Text style={styles.label}>Default Batch (Optional)</Text>
+            <View style={styles.chipRow}>
+              <TouchableOpacity
+                onPress={() => setDefaultBatchId(undefined)}
+                style={[styles.chip, defaultBatchId === undefined && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, defaultBatchId === undefined && styles.chipTextActive]}>
+                  From File / None
+                </Text>
+              </TouchableOpacity>
+              {(classes ?? [])
+                .filter((c) => c.branchId === branchId)
+                .map((c) => {
+                  const active = defaultBatchId === c.id;
+                  return (
+                    <TouchableOpacity
+                      key={c.id}
+                      onPress={() => setDefaultBatchId(c.id)}
+                      style={[styles.chip, active && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{c.name}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </View>
+          </>
+        ) : null}
 
+        <View style={styles.chipRow}>
+          <Text style={styles.helperText}>
+            Classes/batches mentioned in the file that do not exist yet will be created
+            automatically.
+          </Text>
+        </View>
         <Text style={styles.label}>Mode</Text>
         <View style={styles.chipRow}>
           {(['FLEXIBLE_MAPPING', 'TEMPLATE'] as const).map((m) => {
@@ -285,7 +403,7 @@ export default function BulkStudentImportScreen() {
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {m === 'FLEXIBLE_MAPPING' ? 'Mode B: Flexible Mapping' : 'Mode A: Template'}
+                  {m === 'FLEXIBLE_MAPPING' ? 'Flexible Column Mapping' : 'Standard Template'}
                 </Text>
               </TouchableOpacity>
             );
@@ -329,13 +447,49 @@ export default function BulkStudentImportScreen() {
               <StatusBadge label={`Invalid: ${job.summary.invalid}`} tone="error" />
             </View>
 
-            {job.status === 'CONFIRMED' ? (
-              <View style={styles.confirmedBox}>
-                <CheckCircle2 size={16} color={Palette.success} />
-                <Text style={styles.confirmedText}>
-                  Confirmed: {job.summary.created} created, {job.summary.updated} updated,{' '}
-                  {job.summary.skipped} skipped, {job.summary.failed} failed.
+            {job.status === 'PREVIEW' && (job.classesToCreate?.length ?? 0) > 0 ? (
+              <View style={styles.infoBox}>
+                <Text style={styles.infoText}>
+                  Auto-creating {job.classesToCreate!.length} missing class
+                  {job.classesToCreate!.length === 1 ? '' : 'es'}:{' '}
+                  {job.classesToCreate!.map((c) => c.name).join(', ')}
                 </Text>
+              </View>
+            ) : null}
+
+            {job.status === 'CONFIRMED' ? (
+              <View style={styles.confirmedWrap}>
+                <View style={styles.confirmedBox}>
+                  <CheckCircle2 size={16} color={Palette.success} />
+                  <Text style={styles.confirmedText}>
+                    Confirmed: {job.summary.created} created, {job.summary.updated} updated,{' '}
+                    {job.summary.skipped} skipped, {job.summary.failed} failed.{' '}
+                    {importType === 'TEACHER'
+                      ? `Teacher credentials: ${job.summary.teacherCredentialsCreated ?? 0}.`
+                      : `Student credentials: ${job.summary.studentCredentialsCreated ?? 0}, Parent credentials: ${job.summary.parentCredentialsCreated ?? 0}${
+                          (job.summary.classesCreated ?? 0) > 0
+                            ? `, New classes created: ${job.summary.classesCreated}`
+                            : ''
+                        }.`}
+                  </Text>
+                </View>
+
+                <View style={styles.actionRow}>
+                  <AppButton
+                    label="Download Credentials CSV"
+                    variant="primary"
+                    icon={<Download size={14} color={Palette.white} />}
+                    onPress={() => void handleDownloadCredentials()}
+                    style={styles.flexBtn}
+                  />
+                  <AppButton
+                    label="User Management"
+                    variant="secondary"
+                    icon={<ShieldCheck size={14} color={Palette.primaryBlue} />}
+                    onPress={() => router.push('/(owner)/(tabs)/users')}
+                    style={styles.flexBtn}
+                  />
+                </View>
               </View>
             ) : null}
 
@@ -352,7 +506,7 @@ export default function BulkStudentImportScreen() {
           {job.status === 'PREVIEW' ? (
             <SurfaceCard style={styles.card}>
               <Text style={styles.sectionTitle}>3. Column Mapping (Tap to cycle)</Text>
-              {TARGET_FIELDS.map((field) => (
+              {activeTargetFields.map((field) => (
                 <TouchableOpacity
                   key={field.key}
                   onPress={() => cycleHeaderForField(field.key)}
@@ -420,11 +574,36 @@ const styles = StyleSheet.create({
   container: { padding: Spacing.lg, gap: Spacing.lg, paddingBottom: Spacing.xxxl, backgroundColor: Palette.background },
   heroTitle: { ...Typography.title, color: Palette.white },
   heroSub: { ...Typography.body, color: 'rgba(255,255,255,0.88)', marginTop: 4 },
-  tplRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
+  typeToggleRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
+  typeToggleBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: Radii.md,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center'
+  },
+  typeToggleBtnActive: {
+    backgroundColor: Palette.white,
+    borderColor: Palette.white
+  },
+  typeToggleText: { ...Typography.caption, color: Palette.white, fontWeight: '700' },
+  typeToggleTextActive: { color: Palette.primaryBlue },
+  tplRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm },
   flexBtn: { flex: 1 },
   card: { gap: Spacing.md },
   sectionTitle: { ...Typography.section, color: Palette.textPrimary },
   label: { ...Typography.caption, color: Palette.textPrimary, fontWeight: '600' },
+  helperText: { ...Typography.caption, color: Palette.textSecondary },
+  infoBox: {
+    backgroundColor: Palette.softBlue,
+    borderRadius: Radii.md,
+    padding: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Palette.blueBorder
+  },
+  infoText: { ...Typography.caption, color: Palette.deepBlue, fontWeight: '600' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   chip: {
     paddingHorizontal: Spacing.md,
@@ -438,6 +617,7 @@ const styles = StyleSheet.create({
   chipText: { ...Typography.caption, color: Palette.textPrimary, fontWeight: '600' },
   chipTextActive: { color: Palette.white },
   badgeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  confirmedWrap: { gap: Spacing.sm },
   confirmedBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -457,7 +637,7 @@ const styles = StyleSheet.create({
   },
   mapTarget: { ...Typography.bodyStrong, color: Palette.textPrimary },
   mapSource: { ...Typography.caption, color: Palette.primaryBlue, fontWeight: '700' },
-  actionRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm },
+  actionRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
   previewRow: {
     paddingVertical: Spacing.sm,
     borderBottomWidth: 1,

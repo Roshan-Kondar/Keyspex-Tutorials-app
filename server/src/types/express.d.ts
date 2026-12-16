@@ -24,6 +24,21 @@ export interface ParentAuthContext extends AuthContext {
   linkedStudentIds: string[];
 }
 
+export interface TeacherAssignmentScope {
+  assignmentId: string;
+  branchId: string;
+  classBatchId: string;
+  subjectId: string;
+}
+
+export interface TeacherAuthContext extends AuthContext {
+  role: 'TEACHER';
+  instituteId: string;
+  teacherId: string;
+  branchIds: string[];
+  assignments: TeacherAssignmentScope[];
+}
+
 export type PortalAuthContext = StudentAuthContext | ParentAuthContext;
 
 export interface ValidatedRequestData {
@@ -38,6 +53,7 @@ declare module 'express-serve-static-core' {
     studentAuth?: StudentAuthContext;
     parentAuth?: ParentAuthContext;
     portalAuth?: PortalAuthContext;
+    teacherAuth?: TeacherAuthContext;
     validated?: ValidatedRequestData;
   }
 }

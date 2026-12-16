@@ -1,5 +1,7 @@
 import { StudentModel } from '../models/Student.js';
 import { GuardianLinkModel } from '../models/GuardianLink.js';
+import { TeacherAssignmentModel } from '../models/TeacherAssignment.js';
+import { TeacherProfileModel } from '../models/TeacherProfile.js';
 import type { NextFunction, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { BranchModel, type IBranch } from '../models/Branch.js';
@@ -8,7 +10,9 @@ import type {
   AuthContext,
   ParentAuthContext,
   PortalAuthContext,
-  StudentAuthContext
+  StudentAuthContext,
+  TeacherAssignmentScope,
+  TeacherAuthContext
 } from '../types/express.js';
 import { AppError } from './errorHandler.js';
 
@@ -234,6 +238,97 @@ export function assertValidObjectId(id: string, fieldName = 'id'): mongoose.Type
     throw new AppError(400, 'INVALID_IDENTIFIER', `Invalid identifier for ${fieldName}`);
   }
   return new mongoose.Types.ObjectId(id);
+}
+
+export async function requireTeacherContext(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  if (!req.auth) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+  if (req.auth.role !== 'TEACHER' || !req.auth.instituteId) {
+    throw new AppError(403, 'FORBIDDEN', 'Teacher access with an active institute is required');
+  }
+
+  const profile = await TeacherProfileModel.findOne({
+    userId: req.auth.userId,
+    instituteId: req.auth.instituteId
+  })
+    .select('_id branchIds status')
+    .lean();
+
+  if (!profile) {
+    throw new AppError(
+      403,
+      'TEACHER_PROFILE_NOT_LINKED',
+      'Teacher profile not found for this account'
+    );
+  }
+
+  if (profile.status !== 'ACTIVE') {
+    throw new AppError(403, 'TEACHER_INACTIVE', 'Teacher account is inactive');
+  }
+
+  const activeAssignments = await TeacherAssignmentModel.find({
+    instituteId: req.auth.instituteId,
+    teacherId: profile._id,
+    status: 'ACTIVE'
+  })
+    .select('_id branchId classBatchId subjectId')
+    .lean();
+
+  req.teacherAuth = {
+    ...req.auth,
+    role: 'TEACHER',
+    instituteId: req.auth.instituteId,
+    teacherId: profile._id.toString(),
+    branchIds: profile.branchIds.map((b) => b.toString()),
+    assignments: activeAssignments.map((a) => ({
+      assignmentId: a._id.toString(),
+      branchId: a.branchId.toString(),
+      classBatchId: a.classBatchId.toString(),
+      subjectId: a.subjectId.toString()
+    }))
+  };
+
+  next();
+}
+
+export function getTeacherAuth(req: Request): TeacherAuthContext {
+  if (!req.teacherAuth) {
+    throw new AppError(403, 'FORBIDDEN', 'Teacher context is required');
+  }
+  return req.teacherAuth;
+}
+
+export function assertTeacherAssignmentAccess(
+  auth: TeacherAuthContext,
+  params: { classBatchId: string; subjectId: string; branchId?: string }
+): TeacherAssignmentScope {
+  assertValidObjectId(params.classBatchId, 'classBatchId');
+  assertValidObjectId(params.subjectId, 'subjectId');
+  if (params.branchId) {
+    assertValidObjectId(params.branchId, 'branchId');
+  }
+
+  const match = auth.assignments.find(
+    (a) =>
+      a.classBatchId === params.classBatchId &&
+      a.subjectId === params.subjectId &&
+      (!params.branchId || a.branchId === params.branchId)
+  );
+
+  if (!match) {
+    throw new AppError(
+      403,
+      'TEACHER_ASSIGNMENT_DENIED',
+      'You are not assigned to teach this subject in the selected class/batch'
+    );
+  }
+
+  return match;
 }
 
 /**

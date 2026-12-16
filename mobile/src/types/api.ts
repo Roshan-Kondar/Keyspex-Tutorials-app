@@ -159,6 +159,7 @@ export interface TeacherItem {
   userId: string;
   name: string;
   email: string;
+  loginId?: string;
   phone?: string;
   qualification?: string;
   status: AccountStatus;
@@ -1048,4 +1049,292 @@ export interface ManagedUserResetResult {
     deliveryChannel?: 'NONE' | 'SMS' | 'WHATSAPP';
     deliveryStatus?: string;
   };
+}
+
+// --- Teacher Portal Types ---
+
+export type LectureStatus = 'CONDUCTED' | 'CANCELLED';
+export type AssessmentStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+
+export interface TeacherPortalAssignment {
+  id: string;
+  branchId: string;
+  branchName: string;
+  branchCode: string;
+  classBatchId: string;
+  classBatchName: string;
+  classBatchCode: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+}
+
+export interface TeacherPortalProfileData {
+  teacher: {
+    id: string;
+    userId: string;
+    name: string;
+    loginId?: string;
+    email?: string;
+    phone?: string;
+    qualification?: string;
+    status: AccountStatus;
+    lastLoginAt: string | null;
+  };
+  institute: {
+    id: string;
+    name: string;
+    contactEmail?: string;
+    contactPhone?: string;
+    address?: string;
+    currency: string;
+  };
+  branches: {
+    id: string;
+    name: string;
+    code: string;
+    address: string;
+    city?: string;
+  }[];
+  assignments: TeacherPortalAssignment[];
+}
+
+export interface TeacherTimetableSlot {
+  id: string;
+  branchId: string;
+  branchName: string;
+  classBatchId: string;
+  classBatchName: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  dayOfWeek: DayOfWeek;
+  startTime: string;
+  endTime: string;
+  startMinute: number;
+  endMinute: number;
+  durationMinutes: number;
+  room?: string;
+  periodLabel: string;
+  isLoggedToday?: boolean;
+  isLoggedForDate?: boolean;
+  lectureLogId: string | null;
+}
+
+export interface TeacherPortalHomeData {
+  teacher: TeacherPortalProfileData['teacher'];
+  institute: TeacherPortalProfileData['institute'];
+  assignments: TeacherPortalAssignment[];
+  todayDateKey: string;
+  todayDayOfWeek: DayOfWeek;
+  lectureStats: {
+    totalConducted: number;
+    thisMonthConducted: number;
+    thisWeekConducted: number;
+  };
+  metrics: {
+    assignedClassesCount: number;
+    assignedSubjectsCount: number;
+    totalStudentsCount: number;
+  };
+  todaySchedule: TeacherTimetableSlot[];
+  recentAssessments: {
+    id: string;
+    title: string;
+    examType: ExamType;
+    examDate: string;
+    maxMarks: number;
+    status: AssessmentStatus;
+    classBatchId: string;
+    classBatchName: string;
+    subjectId: string;
+    subjectName: string;
+    subjectCode: string;
+  }[];
+  recentMaterials: {
+    id: string;
+    title: string;
+    materialType: MaterialType;
+    fileName?: string;
+    fileSizeBytes?: number;
+    classBatchId: string;
+    classBatchName: string;
+    subjectId: string;
+    subjectName: string;
+    subjectCode: string;
+    createdAt: string;
+  }[];
+}
+
+export interface LectureLogItem {
+  id: string;
+  branchId: string;
+  branchName: string;
+  classBatchId: string;
+  classBatchName: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  timetableEntryId: string | null;
+  dateKey: string;
+  conductedAt: string;
+  startTime?: string;
+  endTime?: string;
+  durationMinutes: number;
+  topicCovered: string;
+  notes?: string;
+  status: LectureStatus;
+}
+
+export interface TeacherLecturesResponse extends PaginatedResponse<LectureLogItem> {
+  summary: {
+    totalConducted: number;
+    thisMonthConducted: number;
+    thisWeekConducted: number;
+    totalMinutes: number;
+    byBatchSubject: {
+      classBatchId: string;
+      classBatchName: string;
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string;
+      count: number;
+      totalMinutes: number;
+    }[];
+  };
+}
+
+export interface TeacherBatchSubjectProgress {
+  classBatch: { id: string; name: string; code: string };
+  subject: { id: string; name: string; code: string };
+  summary: {
+    studentsCount: number;
+    assessmentsCount: number;
+    publishedAssessmentsCount: number;
+    classAveragePercent: number;
+    lecturesConducted: number;
+  };
+  students: {
+    studentId: string;
+    studentCode: string;
+    fullName: string;
+    testsAttempted: number;
+    averagePercent: number | null;
+    latestScore: string | null;
+    latestPercent: number | null;
+    attendancePct: number | null;
+    trendDirection: 'UP' | 'DOWN' | 'FLAT' | 'NONE';
+  }[];
+}
+
+export interface TeacherStudentProgressDetail {
+  student: {
+    id: string;
+    studentCode: string;
+    fullName: string;
+    enrollmentStatus: EnrollmentStatus;
+    branchName: string;
+    classBatchId: string;
+    classBatchName: string;
+  };
+  subjects: StudentSubjectOption[];
+  summary: {
+    totalTests: number;
+    attendedTests: number;
+    averagePercent: number;
+    highestPercent: number;
+    attendance: ParentAttendanceSummary;
+  };
+  exams: {
+    assessmentId: string;
+    title: string;
+    examType: ExamType;
+    examDate: string;
+    subjectId: string;
+    subjectName: string;
+    subjectCode: string;
+    maxMarks: number;
+    passingMarks: number | null;
+    obtainedMarks: number | null;
+    isAbsent: boolean;
+    percent: number | null;
+    remarks?: string;
+  }[];
+  trend: StudentMarkTrendPoint[];
+  feedback: {
+    id: string;
+    category: FeedbackCategory;
+    sentiment: FeedbackSentiment;
+    title: string;
+    comment: string;
+    visibility: FeedbackVisibility;
+    subjectName: string | null;
+    publishedAt: string;
+  }[];
+}
+
+export interface TeacherAssessmentItem {
+  id: string;
+  title: string;
+  examType: ExamType;
+  examDate: string;
+  maxMarks: number;
+  passingMarks: number | null;
+  remarks?: string;
+  status: AssessmentStatus;
+  classBatchId: string;
+  classBatchName: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  gradedCount: number;
+  totalStudentsCount: number;
+  averagePercent: number | null;
+}
+
+export interface TeacherAssessmentDetail {
+  assessment: {
+    id: string;
+    branchId: string;
+    classBatchId: string;
+    classBatchName: string;
+    subjectId: string;
+    subjectName: string;
+    subjectCode: string;
+    title: string;
+    examType: ExamType;
+    examDate: string;
+    maxMarks: number;
+    passingMarks: number | null;
+    remarks?: string;
+    status: AssessmentStatus;
+  };
+  roster: {
+    studentId: string;
+    studentCode: string;
+    fullName: string;
+    obtainedMarks: number | null;
+    isAbsent: boolean;
+    remarks: string;
+  }[];
+}
+
+export interface TeacherMaterialItem {
+  id: string;
+  title: string;
+  description?: string;
+  materialType: MaterialType;
+  classBatchId: string;
+  classBatchName: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  teacherName: string;
+  externalUrl?: string;
+  fileName?: string;
+  mimeType?: string;
+  fileSizeBytes?: number;
+  contentText?: string;
+  downloadable: boolean;
+  createdAt: string;
 }

@@ -1,5 +1,7 @@
 import mongoose, { Schema, type Types } from 'mongoose';
 
+export type ImportType = 'STUDENT' | 'TEACHER';
+
 export interface IImportRowPreview {
   rowNumber: number;
   raw: Record<string, string>;
@@ -12,13 +14,17 @@ export interface IImportRowPreview {
     guardianPhone?: string;
     guardianRelation?: string;
     classBatchCode?: string;
+    classBatchName?: string;
     admissionDate?: string;
     notes?: string;
+    qualification?: string;
+    branchCodes?: string;
   };
   status: 'VALID' | 'INVALID' | 'DUPLICATE';
   rowErrors: string[];
   duplicateReason?: string;
   matchedStudentId?: string;
+  matchedTeacherId?: string;
 }
 
 export interface IImportJob {
@@ -27,6 +33,8 @@ export interface IImportJob {
   branchId: Types.ObjectId;
   defaultClassBatchId?: Types.ObjectId | null;
   createdByUserId: Types.ObjectId;
+  actorRole: 'OWNER' | 'TEACHER';
+  importType: ImportType;
   mode: 'TEMPLATE' | 'FLEXIBLE_MAPPING';
   importBehavior: 'CREATE_ONLY' | 'UPDATE_EXISTING';
   fileName: string;
@@ -34,7 +42,9 @@ export interface IImportJob {
   status: 'PREVIEW' | 'CONFIRMED' | 'FAILED';
   detectedHeaders: string[];
   columnMapping: Record<string, string>;
+  classesToCreate?: Array<{ code: string; name: string }>;
   rows: IImportRowPreview[];
+  provisionedUserIds: string[];
   summary: {
     total: number;
     valid: number;
@@ -44,6 +54,10 @@ export interface IImportJob {
     updated: number;
     skipped: number;
     failed: number;
+    classesCreated: number;
+    studentCredentialsCreated: number;
+    parentCredentialsCreated: number;
+    teacherCredentialsCreated: number;
   };
   confirmedAt?: Date;
   createdAt: Date;
@@ -63,13 +77,17 @@ const importRowPreviewSchema = new Schema<IImportRowPreview>(
       guardianPhone: { type: String },
       guardianRelation: { type: String },
       classBatchCode: { type: String },
+      classBatchName: { type: String },
       admissionDate: { type: String },
-      notes: { type: String }
+      notes: { type: String },
+      qualification: { type: String },
+      branchCodes: { type: String }
     },
     status: { type: String, enum: ['VALID', 'INVALID', 'DUPLICATE'], required: true },
     rowErrors: { type: [String], default: [] },
     duplicateReason: { type: String },
-    matchedStudentId: { type: String }
+    matchedStudentId: { type: String },
+    matchedTeacherId: { type: String }
   },
   { _id: false }
 );
@@ -80,6 +98,18 @@ const importJobSchema = new Schema<IImportJob>(
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: true, index: true },
     defaultClassBatchId: { type: Schema.Types.ObjectId, ref: 'ClassBatch', default: null },
     createdByUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    actorRole: {
+      type: String,
+      enum: ['OWNER', 'TEACHER'],
+      default: 'OWNER',
+      required: true
+    },
+    importType: {
+      type: String,
+      enum: ['STUDENT', 'TEACHER'],
+      default: 'STUDENT',
+      required: true
+    },
     mode: {
       type: String,
       enum: ['TEMPLATE', 'FLEXIBLE_MAPPING'],
@@ -101,7 +131,20 @@ const importJobSchema = new Schema<IImportJob>(
     },
     detectedHeaders: [{ type: String }],
     columnMapping: { type: Schema.Types.Mixed, default: {} },
+    classesToCreate: {
+      type: [
+        new Schema(
+          {
+            code: { type: String, required: true },
+            name: { type: String, required: true }
+          },
+          { _id: false }
+        )
+      ],
+      default: []
+    },
     rows: { type: [importRowPreviewSchema], default: [] },
+    provisionedUserIds: { type: [String], default: [] },
     summary: {
       total: { type: Number, default: 0 },
       valid: { type: Number, default: 0 },
@@ -110,7 +153,11 @@ const importJobSchema = new Schema<IImportJob>(
       created: { type: Number, default: 0 },
       updated: { type: Number, default: 0 },
       skipped: { type: Number, default: 0 },
-      failed: { type: Number, default: 0 }
+      failed: { type: Number, default: 0 },
+      classesCreated: { type: Number, default: 0 },
+      studentCredentialsCreated: { type: Number, default: 0 },
+      parentCredentialsCreated: { type: Number, default: 0 },
+      teacherCredentialsCreated: { type: Number, default: 0 }
     },
     confirmedAt: { type: Date }
   },

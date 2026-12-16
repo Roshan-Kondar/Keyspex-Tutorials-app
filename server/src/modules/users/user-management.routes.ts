@@ -24,6 +24,7 @@ const listUsersQuerySchema = z.object({
   classBatchId: z.string().optional().default('ALL'),
   status: z.enum([...managedStatuses, 'ALL']).optional().default('ALL'),
   search: z.string().trim().max(100).optional(),
+  sortOrder: z.enum(['asc', 'desc']).optional().default('asc'),
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).max(200).optional().default(50)
 });
@@ -33,7 +34,8 @@ const exportUsersQuerySchema = z.object({
   branchId: z.string().optional().default('ALL'),
   classBatchId: z.string().optional().default('ALL'),
   status: z.enum([...managedStatuses, 'ALL']).optional().default('ALL'),
-  search: z.string().trim().max(100).optional()
+  search: z.string().trim().max(100).optional(),
+  sortOrder: z.enum(['asc', 'desc']).optional().default('asc')
 });
 
 const issueCredentialsBodySchema = z.object({

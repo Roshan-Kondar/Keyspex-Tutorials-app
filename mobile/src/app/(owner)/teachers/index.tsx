@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'expo-router';
-import { GraduationCap, Plus } from 'lucide-react-native';
+import { FileSpreadsheet, GraduationCap, Plus } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
@@ -75,7 +75,7 @@ export default function TeachersScreen() {
       setShowCreate(false);
       Alert.alert(
         'Teacher Account Provisioned',
-        `Email: ${res.temporaryCredentialNotice.email}\nTemporary Password: ${res.temporaryCredentialNotice.temporaryPassword}\n\nShare securely with the teacher. (${res.temporaryCredentialNotice.deliveryTodo})`
+        `${res.temporaryCredentialNotice.loginId ? `Teacher ID: ${res.temporaryCredentialNotice.loginId}\n` : ''}Email: ${res.temporaryCredentialNotice.email}\nTemporary Password: ${res.temporaryCredentialNotice.temporaryPassword}\n\n${res.temporaryCredentialNotice.deliveryTodo}`
       );
     } catch (err) {
       Alert.alert('Provisioning Failed', getErrorMessage(err));
@@ -90,13 +90,22 @@ export default function TeachersScreen() {
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.topRow}>
           <Text style={styles.subtitle}>Teachers & subject assignments</Text>
-          <AppButton
-            label={showCreate ? 'Close' : 'Add Teacher'}
-            icon={showCreate ? undefined : <Plus size={15} color={Palette.white} />}
-            variant={showCreate ? 'secondary' : 'primary'}
-            onPress={() => setShowCreate((p) => !p)}
-            style={styles.topBtn}
-          />
+          <View style={styles.topBtns}>
+            <AppButton
+              label="Import"
+              icon={<FileSpreadsheet size={15} color={Palette.primaryBlue} />}
+              variant="secondary"
+              onPress={() => router.push('/(owner)/students/import?type=TEACHER')}
+              style={styles.topBtn}
+            />
+            <AppButton
+              label={showCreate ? 'Close' : 'Add Teacher'}
+              icon={showCreate ? undefined : <Plus size={15} color={Palette.white} />}
+              variant={showCreate ? 'secondary' : 'primary'}
+              onPress={() => setShowCreate((p) => !p)}
+              style={styles.topBtn}
+            />
+          </View>
         </View>
 
         {showCreate ? (
@@ -232,6 +241,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: Palette.background },
   container: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: Spacing.xxxl },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.sm },
+  topBtns: { flexDirection: 'row', gap: Spacing.xs },
   subtitle: { ...Typography.body, color: Palette.textSecondary, flex: 1 },
   topBtn: { minHeight: 38, paddingHorizontal: Spacing.md },
   formCard: { gap: Spacing.md },

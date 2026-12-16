@@ -15,7 +15,8 @@ import {
   formatDateShort,
   formatInrFromPaise,
   getDateRangeFromPreset,
-  rupeesInputToPaise
+  rupeesInputToPaise,
+  sortUsersByLoginId
 } from '../src/utils/format';
 
 describe('Mobile Core — Theme, Formatting, URL Resolution & Session State', () => {
@@ -135,9 +136,11 @@ describe('Mobile Core — Theme, Formatting, URL Resolution & Session State', ()
     expect(isPortalRoleSupported('OWNER')).toBe(true);
     expect(isPortalRoleSupported('STUDENT')).toBe(true);
     expect(isPortalRoleSupported('PARENT')).toBe(true);
-    expect(isPortalRoleSupported('TEACHER')).toBe(false);
+    expect(isPortalRoleSupported('TEACHER')).toBe(true);
+    expect(isPortalRoleSupported('SUPER_ADMIN')).toBe(false);
 
     expect(getPortalHomeRoute('OWNER')).toBe('/(owner)/(tabs)');
+    expect(getPortalHomeRoute('TEACHER')).toBe('/(teacher)/(tabs)');
     expect(getPortalHomeRoute('STUDENT')).toBe('/(portal)/(tabs)');
     expect(getPortalHomeRoute('PARENT')).toBe('/(portal)/(tabs)');
 
@@ -187,5 +190,27 @@ describe('Mobile Core — Theme, Formatting, URL Resolution & Session State', ()
     expect(resolveActiveChild(children, null)?.id).toBe('c2');
     expect(resolveActiveChild(children, 'c1')?.id).toBe('c1');
     expect(resolveActiveChild(children, 'missing')?.id).toBe('c2');
+  });
+
+  it('sorts users naturally by Login ID ascending and descending regardless of name order', () => {
+    const sample = [
+      { id: '1', name: 'Arjun Nair', loginId: 'KSPX-CLASS-2-002' },
+      { id: '2', name: 'Zoya Khan', loginId: 'KSPX-CLASS-10-001' },
+      { id: '3', name: 'Ira Patil', loginId: 'KSPX-CLASS-2-001' },
+      { id: '4', name: 'No ID Parent', loginId: null }
+    ];
+
+    expect(sortUsersByLoginId(sample, 'asc').map((u) => u.loginId)).toEqual([
+      'KSPX-CLASS-2-001',
+      'KSPX-CLASS-2-002',
+      'KSPX-CLASS-10-001',
+      null
+    ]);
+    expect(sortUsersByLoginId(sample, 'desc').map((u) => u.loginId)).toEqual([
+      'KSPX-CLASS-10-001',
+      'KSPX-CLASS-2-002',
+      'KSPX-CLASS-2-001',
+      null
+    ]);
   });
 });

@@ -4,9 +4,18 @@ import { createApp } from '../app.js';
 import { connectDatabase, disconnectDatabase } from '../config/db.js';
 import { loadEnv } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { AssessmentModel } from '../models/Assessment.js';
+import { ClassBatchModel } from '../models/ClassBatch.js';
 import { GuardianLinkModel } from '../models/GuardianLink.js';
 import { InstituteModel } from '../models/Institute.js';
+import { LectureLogModel } from '../models/LectureLog.js';
 import { StudentModel } from '../models/Student.js';
+import { StudentMarkModel } from '../models/StudentMark.js';
+import { StudyMaterialModel } from '../models/StudyMaterial.js';
+import { SubjectModel } from '../models/Subject.js';
+import { TeacherAssignmentModel } from '../models/TeacherAssignment.js';
+import { TeacherProfileModel } from '../models/TeacherProfile.js';
+import { TimetableEntryModel } from '../models/TimetableEntry.js';
 import { UserModel } from '../models/User.js';
 import { provisionOwnerAccount } from '../modules/auth/auth.service.js';
 import { createStudent } from '../modules/students/student.service.js';
@@ -42,11 +51,31 @@ async function seedDefaultPortalAccounts(params: {
   branchId: string;
   studentPassword: string;
   parentPassword: string;
+  teacherPassword: string;
 }) {
+  const [defaultBatch, defaultSubject] = await Promise.all([
+    ClassBatchModel.create({
+      instituteId: params.instituteId,
+      branchId: params.branchId,
+      name: 'Class 10 Batch A',
+      code: '10A',
+      academicYear: '2026-27',
+      status: 'ACTIVE'
+    }),
+    SubjectModel.create({
+      instituteId: params.instituteId,
+      name: 'Mathematics',
+      code: 'MATH10',
+      description: 'Core Class 10 Mathematics',
+      status: 'ACTIVE'
+    })
+  ]);
+
   const defaultStudent = await createStudent({
     instituteId: params.instituteId,
     actorUserId: params.ownerUserId,
     branchId: params.branchId,
+    classBatchId: defaultBatch._id.toString(),
     studentCode: 'KSPX-0001',
     fullName: 'Student Account',
     phone: '+919000000001',
@@ -55,12 +84,13 @@ async function seedDefaultPortalAccounts(params: {
     guardianRelation: 'Guardian'
   });
 
-  const [studentPassHash, parentPassHash] = await Promise.all([
+  const [studentPassHash, parentPassHash, teacherPassHash] = await Promise.all([
     argon2.hash(params.studentPassword, { type: argon2.argon2id }),
-    argon2.hash(params.parentPassword, { type: argon2.argon2id })
+    argon2.hash(params.parentPassword, { type: argon2.argon2id }),
+    argon2.hash(params.teacherPassword, { type: argon2.argon2id })
   ]);
 
-  const [studentUser, parentUser] = await Promise.all([
+  const [studentUser, parentUser, teacherUser] = await Promise.all([
     UserModel.create({
       name: defaultStudent.fullName,
       loginId: defaultStudent.studentCode,
@@ -82,22 +112,133 @@ async function seedDefaultPortalAccounts(params: {
       instituteId: params.instituteId,
       status: 'ACTIVE',
       mustChangePassword: false
+    }),
+    UserModel.create({
+      name: 'Teacher Account',
+      email: 'teacher@keyspex.local',
+      loginId: 'KSPX-T-0001',
+      phone: '+919000000003',
+      passwordHash: teacherPassHash,
+      encryptedPassword: encryptCredentialSecret(params.teacherPassword),
+      role: 'TEACHER',
+      instituteId: params.instituteId,
+      status: 'ACTIVE',
+      mustChangePassword: false
     })
   ]);
 
-  await Promise.all([
+  const teacherProfile = await TeacherProfileModel.create({
+    instituteId: params.instituteId,
+    userId: teacherUser._id,
+    branchIds: [params.branchId],
+    qualification: 'M.Sc Mathematics',
+    status: 'ACTIVE'
+  });
+
+  const todayDateKey = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+
+  const [, , , , timetableEntry, assessment] = await Promise.all([
     StudentModel.updateOne({ _id: defaultStudent.id }, { $set: { userId: studentUser._id } }),
     InstituteModel.updateOne(
       { _id: params.instituteId },
-      { $max: { studentCodeNextSeq: 2, parentCodeNextSeq: 2 } }
+      {
+        $max: {
+          'settings.studentCodeNextSeq': 2,
+          'settings.parentCodeNextSeq': 2,
+          'settings.teacherCodeNextSeq': 2
+        }
+      }
     ),
     GuardianLinkModel.create({
       instituteId: params.instituteId,
       parentUserId: parentUser._id,
       studentId: defaultStudent.id,
       relationship: 'Guardian',
-      verifiedAt: new Date(),
+      verifiedAt: now,
       status: 'ACTIVE'
+    }),
+    TeacherAssignmentModel.create({
+      instituteId: params.instituteId,
+      teacherId: teacherProfile._id,
+      branchId: params.branchId,
+      classBatchId: defaultBatch._id,
+      subjectId: defaultSubject._id,
+      status: 'ACTIVE'
+    }),
+    TimetableEntryModel.create({
+      instituteId: params.instituteId,
+      branchId: params.branchId,
+      classBatchId: defaultBatch._id,
+      subjectId: defaultSubject._id,
+      teacherId: teacherProfile._id,
+      dayOfWeek: ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'][
+        now.getDay()
+      ] as 'MONDAY',
+      startMinute: 600,
+      endMinute: 660,
+      startTime: '10:00',
+      endTime: '11:00',
+      room: 'R-101',
+      periodLabel: 'Morning Maths',
+      effectiveFrom: now,
+      status: 'ACTIVE'
+    }),
+    AssessmentModel.create({
+      instituteId: params.instituteId,
+      branchId: params.branchId,
+      classBatchId: defaultBatch._id,
+      subjectId: defaultSubject._id,
+      teacherId: teacherProfile._id,
+      title: 'Algebra Unit Test 1',
+      examType: 'CLASS_TEST',
+      examDate: now,
+      maxMarks: 50,
+      passingMarks: 20,
+      status: 'PUBLISHED',
+      createdByUserId: teacherUser._id
+    }),
+    StudyMaterialModel.create({
+      instituteId: params.instituteId,
+      branchId: params.branchId,
+      classBatchId: defaultBatch._id,
+      subjectId: defaultSubject._id,
+      teacherId: teacherProfile._id,
+      uploadedByUserId: teacherUser._id,
+      title: 'Quadratic Equations Quick Notes',
+      description: 'Key formulas and solved examples',
+      materialType: 'NOTE',
+      contentText: 'Standard form: ax^2 + bx + c = 0. Discriminant D = b^2 - 4ac.',
+      status: 'ACTIVE'
+    })
+  ]);
+
+  await Promise.all([
+    StudentMarkModel.create({
+      instituteId: params.instituteId,
+      branchId: params.branchId,
+      assessmentId: assessment._id,
+      studentId: defaultStudent.id,
+      obtainedMarks: 43,
+      isAbsent: false,
+      remarks: 'Strong step-by-step derivations',
+      gradedByUserId: teacherUser._id
+    }),
+    LectureLogModel.create({
+      instituteId: params.instituteId,
+      branchId: params.branchId,
+      teacherId: teacherProfile._id,
+      classBatchId: defaultBatch._id,
+      subjectId: defaultSubject._id,
+      timetableEntryId: timetableEntry._id,
+      dateKey: todayDateKey,
+      conductedAt: now,
+      startTime: '10:00',
+      endTime: '11:00',
+      durationMinutes: 60,
+      topicCovered: 'Quadratic Equations & Factorisation',
+      status: 'CONDUCTED',
+      createdByUserId: teacherUser._id
     })
   ]);
 }
@@ -144,6 +285,7 @@ async function startInMemoryDevServer() {
   const ownerPassword = process.env.PROVISION_OWNER_PASSWORD ?? 'OwnerStrongPass!2026';
   const studentPassword = process.env.DEMO_STUDENT_PASSWORD ?? 'StudentPass!2026';
   const parentPassword = process.env.DEMO_PARENT_PASSWORD ?? 'ParentPass!2026';
+  const teacherPassword = process.env.DEMO_TEACHER_PASSWORD ?? 'TeacherPass!2026';
   const instituteName = process.env.PROVISION_INSTITUTE_NAME ?? 'Keyspex Tutorials';
 
   const provisioned = await provisionOwnerAccount({
@@ -167,7 +309,8 @@ async function startInMemoryDevServer() {
       ownerUserId: provisioned.owner.id,
       branchId: provisioned.initialBranch.id,
       studentPassword,
-      parentPassword
+      parentPassword,
+      teacherPassword
     });
   }
 
@@ -182,6 +325,7 @@ async function startInMemoryDevServer() {
       console.warn(`LAN (${net.name}): http://${net.address}:${env.PORT}/api/v1`);
     }
     console.warn(`Owner Login:   ${ownerEmail} / ${ownerPassword}`);
+    console.warn(`Teacher Login: KSPX-T-0001 / ${teacherPassword}`);
     console.warn(`Student Login: KSPX-0001 / ${studentPassword}`);
     console.warn(`Parent Login:  KSPX-P-0001 / ${parentPassword}`);
     console.warn('Branch:        Main Branch (MAIN)');

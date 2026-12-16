@@ -1,14 +1,15 @@
 import { create } from 'zustand';
 import type { AuthUser, ParentChildSummary, Role } from '@/types/api';
 
-export type PortalHomeRoute = '/(owner)/(tabs)' | '/(portal)/(tabs)';
+export type PortalHomeRoute = '/(owner)/(tabs)' | '/(portal)/(tabs)' | '/(teacher)/(tabs)';
 
 export function isPortalRoleSupported(role: Role): boolean {
-  return role === 'OWNER' || role === 'STUDENT' || role === 'PARENT';
+  return role === 'OWNER' || role === 'STUDENT' || role === 'PARENT' || role === 'TEACHER';
 }
 
 export function getPortalHomeRoute(role: Role): PortalHomeRoute {
   if (role === 'OWNER') return '/(owner)/(tabs)';
+  if (role === 'TEACHER') return '/(teacher)/(tabs)';
   return '/(portal)/(tabs)';
 }
 

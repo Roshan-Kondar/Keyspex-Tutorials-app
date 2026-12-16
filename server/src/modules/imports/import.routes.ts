@@ -11,6 +11,7 @@ import {
   validateRequest
 } from '../../middleware/validate.js';
 import {
+  buildImportCredentialsCsv,
   buildImportErrorCsv,
   confirmImportJob,
   createImportPreview,
@@ -25,12 +26,14 @@ const upload = multer({
 });
 
 const templateQuerySchema = z.object({
-  format: z.enum(['csv', 'xlsx']).optional().default('csv')
+  format: z.enum(['csv', 'xlsx']).optional().default('csv'),
+  importType: z.enum(['STUDENT', 'TEACHER']).optional().default('STUDENT')
 });
 
 const previewBodySchema = z.object({
   branchId: z.string().min(1),
   defaultClassBatchId: z.string().optional(),
+  importType: z.enum(['STUDENT', 'TEACHER']).optional().default('STUDENT'),
   mode: z.enum(['TEMPLATE', 'FLEXIBLE_MAPPING']).optional().default('FLEXIBLE_MAPPING'),
   importBehavior: z.enum(['CREATE_ONLY', 'UPDATE_EXISTING']).optional().default('CREATE_ONLY'),
   columnMapping: z.string().optional()
@@ -58,7 +61,7 @@ importRouter.get(
   validateRequest({ query: templateQuerySchema }),
   async (req, res) => {
     const query = getValidatedQuery<z.infer<typeof templateQuerySchema>>(req);
-    const template = await generateImportTemplate(query.format);
+    const template = await generateImportTemplate(query.format, query.importType);
     res.setHeader('Content-Type', template.contentType);
     res.setHeader('Content-Disposition', `attachment; filename="${template.fileName}"`);
     res.status(200).send(template.data);
@@ -85,6 +88,8 @@ importRouter.post('/preview', upload.single('file'), async (req, res) => {
   const preview = await createImportPreview({
     instituteId: auth.instituteId,
     actorUserId: auth.userId,
+    actorRole: 'OWNER',
+    importType: parsedBody.importType,
     branchId: parsedBody.branchId,
     defaultClassBatchId: parsedBody.defaultClassBatchId,
     mode: parsedBody.mode,
@@ -105,6 +110,8 @@ importRouter.patch(
     const body = getValidatedBody<z.infer<typeof updateMappingSchema>>(req);
     const updated = await updateImportMapping({
       instituteId: auth.instituteId,
+      actorUserId: auth.userId,
+      actorRole: 'OWNER',
       jobId: params.jobId,
       columnMapping: body.columnMapping,
       importBehavior: body.importBehavior
@@ -123,6 +130,7 @@ importRouter.post(
     const result = await confirmImportJob({
       instituteId: auth.instituteId,
       actorUserId: auth.userId,
+      actorRole: 'OWNER',
       jobId: body.jobId,
       idempotencyKey
     });
@@ -152,6 +160,26 @@ importRouter.get(
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="import-errors-${params.jobId}.csv"`
+    );
+    res.status(200).send(csv);
+  }
+);
+
+importRouter.get(
+  '/:jobId/credentials.csv',
+  validateRequest({ params: jobParamsSchema }),
+  async (req, res) => {
+    const auth = getOwnerAuth(req);
+    const params = getValidatedParams<z.infer<typeof jobParamsSchema>>(req);
+    const csv = await buildImportCredentialsCsv({
+      instituteId: auth.instituteId,
+      actorUserId: auth.userId,
+      jobId: params.jobId
+    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="import-credentials-${params.jobId}.csv"`
     );
     res.status(200).send(csv);
   }

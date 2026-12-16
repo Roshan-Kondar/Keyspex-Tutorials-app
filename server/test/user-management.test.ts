@@ -188,7 +188,8 @@ describe('Owner User Management — Credential Vault, Filters, Search & RBAC Iso
     const teacherItem = allUsersRes.body.data.items.find(
       (u: { role: string }) => u.role === 'TEACHER'
     );
-    expect(teacherItem.loginId).toBe('neha@alpha.test');
+    expect(teacherItem.loginId).toBe('KSPX-T-0001');
+    expect(teacherItem.email).toBe('neha@alpha.test');
     expect(teacherItem.password).toBe(teacherTempPwd);
 
     const parentItem = allUsersRes.body.data.items.find(
@@ -259,14 +260,59 @@ describe('Owner User Management — Credential Vault, Filters, Search & RBAC Iso
       .send({ identifier: s1LoginId, password: 'AaravNewPass!2026' });
     expect(blockedLogin.status).toBe(403);
 
-    // CSV export works and sanitizes formula cells
+    // CSV export works, excludes Credential Status / Must Change Password / Details, includes Class, and sanitizes formula cells
     const csvRes = await request(app)
       .get('/api/v1/owner/users/export.csv')
       .set('Authorization', `Bearer ${tokenA}`);
     expect(csvRes.status).toBe(200);
     expect(csvRes.headers['content-type']).toContain('text/csv');
+    const firstHeaderLine = csvRes.text.split(/\r?\n/)[0];
+    expect(firstHeaderLine).toBe(
+      '"Role","Name","Login ID","Email","Phone","Password","Branches","Class"'
+    );
+    expect(firstHeaderLine).not.toContain('Credential Status');
+    expect(firstHeaderLine).not.toContain('Must Change Password');
+    expect(firstHeaderLine).not.toContain('Details');
+    expect(csvRes.text).toContain('Batch 10A');
     expect(csvRes.text).toContain("'=FORMULA(Meera)");
     expect(csvRes.text).toContain('TeacherCustom!99');
+
+    // Verify ascending (default) and descending Login ID sorting for Students
+    const s3 = await request(app)
+      .post('/api/v1/students')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        branchId: branch1Id,
+        classBatchId: batch1.body.data.id,
+        fullName: 'Abhishek Alpha',
+        phone: '+919800009991',
+        guardianName: 'Rajesh Alpha',
+        guardianPhone: '+919800009992'
+      });
+    expect(s3.status).toBe(201);
+    expect(s3.body.data.studentCode).toBe('KSPX-10A-002');
+
+    const ascStudents = await request(app)
+      .get('/api/v1/owner/users')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .query({ role: 'STUDENT' });
+    expect(ascStudents.status).toBe(200);
+    expect(ascStudents.body.data.items.map((u: { loginId: string }) => u.loginId)).toEqual([
+      'KSPX-10A-001',
+      'KSPX-10A-002',
+      'KSPX-12B-001'
+    ]);
+
+    const descStudents = await request(app)
+      .get('/api/v1/owner/users')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .query({ role: 'STUDENT', sortOrder: 'desc' });
+    expect(descStudents.status).toBe(200);
+    expect(descStudents.body.data.items.map((u: { loginId: string }) => u.loginId)).toEqual([
+      'KSPX-12B-001',
+      'KSPX-10A-002',
+      'KSPX-10A-001'
+    ]);
 
     // User.toJSON() never leaks encryptedPassword or passwordHash
     const dbUser = await UserModel.findById(aaravItem.userId);

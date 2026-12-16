@@ -69,3 +69,46 @@ export function createIdempotencyKey(prefix: string): string {
   const random = Math.random().toString(36).slice(2, 10);
   return `${prefix}-${Date.now()}-${random}`;
 }
+
+export function compareNaturalLoginIds(a: string, b: string): number {
+  const partsA = a.match(/\d+|[^\d]+/g) ?? [];
+  const partsB = b.match(/\d+|[^\d]+/g) ?? [];
+  const len = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < len; i += 1) {
+    const segA = partsA[i] ?? '';
+    const segB = partsB[i] ?? '';
+    if (segA === segB) continue;
+    const isNumA = /^\d+$/.test(segA);
+    const isNumB = /^\d+$/.test(segB);
+    if (isNumA && isNumB) {
+      const diff = Number(segA) - Number(segB);
+      if (diff !== 0) return diff;
+    }
+    const upperA = segA.toUpperCase();
+    const upperB = segB.toUpperCase();
+    if (upperA !== upperB) return upperA < upperB ? -1 : 1;
+  }
+  return 0;
+}
+
+export function sortUsersByLoginId<
+  T extends { id: string; name: string; loginId?: string | null }
+>(users: readonly T[], sortOrder: 'asc' | 'desc' = 'asc'): T[] {
+  return [...users].sort((a, b) => {
+    const idA = a.loginId?.trim() ?? '';
+    const idB = b.loginId?.trim() ?? '';
+    if (idA && !idB) return -1;
+    if (!idA && idB) return 1;
+    if (idA && idB) {
+      const idCmp = compareNaturalLoginIds(idA, idB);
+      if (idCmp !== 0) {
+        return sortOrder === 'desc' ? -idCmp : idCmp;
+      }
+    }
+    const nameCmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    if (nameCmp !== 0) {
+      return sortOrder === 'desc' ? -nameCmp : nameCmp;
+    }
+    return a.id.localeCompare(b.id);
+  });
+}

@@ -32,15 +32,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { UserFilterSearchBar } from '@/components/owner/UserFilterSearchBar';
 import { AppButton } from '@/components/ui/AppButton';
-import { BranchFilterBar } from '@/components/ui/BranchFilterBar';
 import { SurfaceCard } from '@/components/ui/GlassCard';
 import { EmptyState, ErrorState, LoadingSkeleton } from '@/components/ui/StateView';
 import { StatusBadge, type BadgeTone } from '@/components/ui/StatusBadge';
-import { useClasses, useManagedUsers, useOwnerMutations } from '@/hooks/useOwnerData';
+import { useBranches, useClasses, useManagedUsers, useOwnerMutations } from '@/hooks/useOwnerData';
 import { getErrorMessage } from '@/lib/apiClient';
 import { ownerApi } from '@/services/ownerApi';
 import { useAuthStore } from '@/store/authStore';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
+import { sortUsersByLoginId } from '@/utils/format';
 import type {
   ManagedCredentialStatus,
   ManagedUserItem,
@@ -85,11 +85,13 @@ function getStatusBadgeProps(status: ManagedCredentialStatus): {
 export default function OwnerUserManagementScreen() {
   const currentUser = useAuthStore((s) => s.user);
   const selectedBranchId = useAuthStore((s) => s.selectedBranchId);
+  const setSelectedBranchId = useAuthStore((s) => s.setSelectedBranchId);
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<ManagedUserRole | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<ManagedCredentialStatus | 'ALL'>('ALL');
   const [classBatchId, setClassBatchId] = useState<string>('ALL');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [showAllPasswords, setShowAllPasswords] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -100,6 +102,7 @@ export default function OwnerUserManagementScreen() {
   const [customPassword, setCustomPassword] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
 
+  const { data: branches } = useBranches('ACTIVE');
   const { data: batches } = useClasses(selectedBranchId);
 
   const effectiveClassBatchId =
@@ -111,12 +114,16 @@ export default function OwnerUserManagementScreen() {
     role: roleFilter,
     classBatchId: effectiveClassBatchId,
     status: statusFilter,
-    search
+    search,
+    sortOrder
   });
 
   const { issueOrResetUserCredentials, updateUserStatus } = useOwnerMutations();
 
-  const items = useMemo(() => data?.items ?? [], [data?.items]);
+  const items = useMemo(
+    () => sortUsersByLoginId(data?.items ?? [], sortOrder),
+    [data?.items, sortOrder]
+  );
 
   // Extra defense-in-depth guard in addition to (owner)/_layout.tsx
   if (currentUser?.role !== 'OWNER') {
@@ -156,6 +163,8 @@ export default function OwnerUserManagementScreen() {
     setRoleFilter('ALL');
     setStatusFilter('ALL');
     setClassBatchId('ALL');
+    setSelectedBranchId('ALL');
+    setSortOrder('asc');
   };
 
   const handleShareUser = async (item: ManagedUserItem) => {
@@ -251,7 +260,8 @@ export default function OwnerUserManagementScreen() {
         branchId: selectedBranchId,
         classBatchId: effectiveClassBatchId,
         status: statusFilter,
-        search: search.trim() || undefined
+        search: search.trim() || undefined,
+        sortOrder
       };
 
       if (Platform.OS === 'web') {
@@ -483,8 +493,6 @@ export default function OwnerUserManagementScreen() {
         />
       </View>
 
-      <BranchFilterBar />
-
       <UserFilterSearchBar
         search={search}
         onSearchChange={setSearch}
@@ -492,9 +500,14 @@ export default function OwnerUserManagementScreen() {
         onRoleChange={setRoleFilter}
         statusFilter={statusFilter}
         onStatusChange={setStatusFilter}
+        branchId={selectedBranchId}
+        onBranchChange={setSelectedBranchId}
+        branches={branches ?? []}
         classBatchId={effectiveClassBatchId}
         onClassBatchChange={setClassBatchId}
         batches={batches ?? []}
+        sortOrder={sortOrder}
+        onSortOrderChange={setSortOrder}
         summary={data?.summary}
         showAllPasswords={showAllPasswords}
         onToggleShowAllPasswords={() => setShowAllPasswords((prev) => !prev)}

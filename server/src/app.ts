@@ -20,6 +20,7 @@ import {
 } from './modules/portal/portal.routes.js';
 import { studentRouter } from './modules/students/student.routes.js';
 import { subjectRouter } from './modules/subjects/subject.routes.js';
+import { teacherPortalRouter } from './modules/teacher-portal/teacher-portal.routes.js';
 import { teacherRouter } from './modules/teachers/teacher.routes.js';
 import { timetableRouter } from './modules/timetable/timetable.routes.js';
 import { userManagementRouter } from './modules/users/user-management.routes.js';
@@ -73,6 +74,7 @@ export function createApp() {
   app.use('/api/v1/parent', parentPortalRouter);
   app.use('/api/v1/subjects', subjectRouter);
   app.use('/api/v1/classes', classRouter);
+  app.use('/api/v1/teacher', teacherPortalRouter);
   app.use('/api/v1/teachers', teacherRouter);
   app.use('/api/v1/timetable', timetableRouter);
   app.use('/api/v1/fees', feeRouter);

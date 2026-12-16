@@ -20,6 +20,7 @@ import { resetTeacherCredentials } from '../teachers/teacher.service.js';
 
 export type ManagedUserRole = 'STUDENT' | 'TEACHER' | 'PARENT';
 export type ManagedCredentialStatus = 'ACTIVE' | 'TEMP_PASSWORD' | 'NOT_SET' | 'INACTIVE';
+export type ManagedUserSortOrder = 'asc' | 'desc';
 
 export interface ManagedUserItem {
   id: string;
@@ -59,6 +60,7 @@ export interface ListManagedUsersParams {
   classBatchId?: string;
   status?: ManagedCredentialStatus | 'ALL';
   search?: string;
+  sortOrder?: ManagedUserSortOrder;
   page?: number;
   limit?: number;
 }
@@ -96,6 +98,27 @@ function dedupeBatches(items: { id: string; name: string }[]): { id: string; nam
   return Array.from(seen.values());
 }
 
+function compareNaturalIds(a: string, b: string): number {
+  const partsA = a.match(/\d+|[^\d]+/g) ?? [];
+  const partsB = b.match(/\d+|[^\d]+/g) ?? [];
+  const len = Math.max(partsA.length, partsB.length);
+  for (let i = 0; i < len; i += 1) {
+    const segA = partsA[i] ?? '';
+    const segB = partsB[i] ?? '';
+    if (segA === segB) continue;
+    const isNumA = /^\d+$/.test(segA);
+    const isNumB = /^\d+$/.test(segB);
+    if (isNumA && isNumB) {
+      const diff = Number(segA) - Number(segB);
+      if (diff !== 0) return diff;
+    }
+    const upperA = segA.toUpperCase();
+    const upperB = segB.toUpperCase();
+    if (upperA !== upperB) return upperA < upperB ? -1 : 1;
+  }
+  return 0;
+}
+
 async function collectOwnerManagedUsers(params: {
   instituteId: string;
   role?: ManagedUserRole | 'ALL';
@@ -103,6 +126,7 @@ async function collectOwnerManagedUsers(params: {
   classBatchId?: string;
   status?: ManagedCredentialStatus | 'ALL';
   search?: string;
+  sortOrder?: ManagedUserSortOrder;
 }) {
   const branchId = params.branchId && params.branchId !== 'ALL' ? params.branchId : 'ALL';
   const classBatchId =
@@ -480,9 +504,24 @@ async function collectOwnerManagedUsers(params: {
       })
     : statusFiltered;
 
+  const sortOrder: ManagedUserSortOrder = params.sortOrder === 'desc' ? 'desc' : 'asc';
   searched.sort((a, b) => {
+    const idA = a.loginId?.trim() ?? '';
+    const idB = b.loginId?.trim() ?? '';
+    // Keep provisioned accounts with Login IDs ahead of unprovisioned accounts without IDs
+    if (idA && !idB) return -1;
+    if (!idA && idB) return 1;
+    if (idA && idB) {
+      const idCmp = compareNaturalIds(idA, idB);
+      if (idCmp !== 0) {
+        return sortOrder === 'desc' ? -idCmp : idCmp;
+      }
+    }
     const nameCmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-    return nameCmp !== 0 ? nameCmp : a.id.localeCompare(b.id);
+    if (nameCmp !== 0) {
+      return sortOrder === 'desc' ? -nameCmp : nameCmp;
+    }
+    return a.id.localeCompare(b.id);
   });
 
   return {
@@ -661,10 +700,8 @@ export async function exportOwnerManagedUsersCsv(
     'Email',
     'Phone',
     'Password',
-    'Credential Status',
-    'Must Change Password',
     'Branches',
-    'Details'
+    'Class'
   ];
 
   const rows = items.map((item) => [
@@ -674,10 +711,8 @@ export async function exportOwnerManagedUsersCsv(
     item.email ?? '',
     item.phone ?? '',
     item.password ?? (item.passwordResetRequired ? 'RESET_REQUIRED' : 'NOT_SET'),
-    item.credentialStatus,
-    item.mustChangePassword ? 'YES' : 'NO',
     item.branches.map((b) => b.name).join('; '),
-    item.metaText
+    item.classBatches.map((c) => c.name).join('; ')
   ]);
 
   await recordAuditLog({

@@ -67,6 +67,11 @@ export default function OwnerLoginScreen() {
     setValue('password', 'ParentPass!2026', { shouldValidate: true });
   };
 
+  const fillTeacherCredentials = () => {
+    setValue('identifier', 'KSPX-T-0001', { shouldValidate: true });
+    setValue('password', 'TeacherPass!2026', { shouldValidate: true });
+  };
+
   const applyAndTestServer = async () => {
     const normalized = setApiBaseUrl(serverUrlInput);
     setServerUrlInput(normalized);
@@ -89,7 +94,7 @@ export default function OwnerLoginScreen() {
       const result = await ownerApi.login(values.identifier.trim(), values.password);
       if (!isPortalRoleSupported(result.user.role)) {
         setServerError(
-          `Signed in as ${result.user.role}. Only Class Owner, Student, and Parent portals are enabled in this release.`
+          `Signed in as ${result.user.role}. Only Class Owner, Teacher, Student, and Parent portals are enabled in this app.`
         );
         return;
       }
@@ -139,7 +144,7 @@ export default function OwnerLoginScreen() {
               </View>
               <Text style={styles.cardTitle}>Sign in to Keyspex</Text>
               <Text style={styles.cardSubtitle}>
-                Use your Owner Email, Student ID (KSPX-0001), or Parent ID (KSPX-P-0001).
+                Use your Owner Email, Teacher ID (KSPX-T-0001), Student ID (KSPX-0001), or Parent ID (KSPX-P-0001).
               </Text>
             </View>
 
@@ -210,11 +215,20 @@ export default function OwnerLoginScreen() {
                 <Text style={styles.devCredLine}>
                   Parent: <Text style={styles.devCredMono}>KSPX-P-0001 / ParentPass!2026</Text>
                 </Text>
+                <Text style={styles.devCredLine}>
+                  Teacher: <Text style={styles.devCredMono}>KSPX-T-0001 / TeacherPass!2026</Text>
+                </Text>
                 <View style={styles.devBtnRow}>
                   <AppButton
                     label="Owner"
                     variant="secondary"
                     onPress={fillOwnerCredentials}
+                    style={[styles.fillBtn, styles.flexBtn]}
+                  />
+                  <AppButton
+                    label="Teacher"
+                    variant="secondary"
+                    onPress={fillTeacherCredentials}
                     style={[styles.fillBtn, styles.flexBtn]}
                   />
                   <AppButton
