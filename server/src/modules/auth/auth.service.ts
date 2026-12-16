@@ -8,6 +8,7 @@ import { BranchModel } from '../../models/Branch.js';
 import { InstituteModel } from '../../models/Institute.js';
 import { RefreshTokenModel } from '../../models/RefreshToken.js';
 import { UserModel } from '../../models/User.js';
+import { encryptCredentialSecret } from '../../utils/credentialVault.js';
 import { recordAuditLog } from '../audit/audit.service.js';
 
 function hashToken(rawToken: string): string {
@@ -418,6 +419,7 @@ export async function changeUserPassword(params: {
   }
 
   const nextHash = await argon2.hash(params.newPassword, { type: argon2.argon2id });
+  const encryptedPassword = encryptCredentialSecret(params.newPassword);
   const refresh = generateRefreshToken();
   const familyId = crypto.randomUUID();
   const expiresAt = new Date(
@@ -426,6 +428,7 @@ export async function changeUserPassword(params: {
 
   await runInTransaction(async (session) => {
     user.passwordHash = nextHash;
+    user.encryptedPassword = encryptedPassword;
     user.mustChangePassword = false;
     await user.save(session ? { session } : undefined);
 

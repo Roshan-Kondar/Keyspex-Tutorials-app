@@ -7,10 +7,12 @@ import { AppError } from '../../middleware/errorHandler.js';
 import { BranchModel } from '../../models/Branch.js';
 import { ClassBatchModel } from '../../models/ClassBatch.js';
 import type { AccountStatus } from '../../models/enums.js';
+import { RefreshTokenModel } from '../../models/RefreshToken.js';
 import { SubjectModel } from '../../models/Subject.js';
 import { TeacherAssignmentModel } from '../../models/TeacherAssignment.js';
 import { TeacherProfileModel } from '../../models/TeacherProfile.js';
 import { UserModel } from '../../models/User.js';
+import { encryptCredentialSecret } from '../../utils/credentialVault.js';
 import { recordAuditLog } from '../audit/audit.service.js';
 
 export interface CreateTeacherInput {
@@ -154,6 +156,7 @@ export async function createTeacher(input: CreateTeacherInput) {
   const rawTempPassword =
     input.temporaryPassword?.trim() || `KSPX-${crypto.randomBytes(6).toString('base64url')}`;
   const passwordHash = await argon2.hash(rawTempPassword, { type: argon2.argon2id });
+  const encryptedPassword = encryptCredentialSecret(rawTempPassword);
 
   return runInTransaction(async (session) => {
     const [user] = await UserModel.create(
@@ -163,6 +166,7 @@ export async function createTeacher(input: CreateTeacherInput) {
           email: normalizedEmail,
           phone: input.phone?.trim(),
           passwordHash,
+          encryptedPassword,
           role: 'TEACHER',
           instituteId: input.instituteId,
           status: 'ACTIVE',
@@ -241,6 +245,86 @@ export async function createTeacher(input: CreateTeacherInput) {
       }
     };
   });
+}
+
+export async function resetTeacherCredentials(params: {
+  instituteId: string;
+  actorUserId: string;
+  teacherId: string;
+  customPassword?: string;
+}) {
+  assertValidObjectId(params.teacherId, 'teacherId');
+  const profile = await TeacherProfileModel.findOne({
+    _id: params.teacherId,
+    instituteId: params.instituteId
+  });
+  if (!profile) {
+    throw new AppError(404, 'TEACHER_NOT_FOUND', 'Teacher not found in your institute');
+  }
+
+  const user = await UserModel.findOne({
+    _id: profile.userId,
+    instituteId: params.instituteId,
+    role: 'TEACHER'
+  });
+  if (!user) {
+    throw new AppError(404, 'TEACHER_USER_NOT_FOUND', 'Teacher account not found');
+  }
+
+  const customPwd = params.customPassword?.trim();
+  const rawTempPassword = customPwd || `KSPX-${crypto.randomBytes(6).toString('base64url')}`;
+  const mustChangePassword = !customPwd;
+  const passwordHash = await argon2.hash(rawTempPassword, { type: argon2.argon2id });
+  const encryptedPassword = encryptCredentialSecret(rawTempPassword);
+
+  await runInTransaction(async (session) => {
+    await UserModel.updateOne(
+      { _id: user._id, instituteId: params.instituteId },
+      {
+        $set: {
+          passwordHash,
+          encryptedPassword,
+          status: 'ACTIVE',
+          mustChangePassword
+        }
+      },
+      session ? { session } : undefined
+    );
+
+    if (profile.status !== 'ACTIVE') {
+      profile.status = 'ACTIVE';
+      await profile.save(session ? { session } : undefined);
+    }
+
+    await RefreshTokenModel.updateMany(
+      { userId: user._id, revokedAt: { $exists: false } },
+      { $set: { revokedAt: new Date() } },
+      session ? { session } : undefined
+    );
+
+    await recordAuditLog({
+      instituteId: params.instituteId,
+      actorUserId: params.actorUserId,
+      actorRole: 'OWNER',
+      action: 'TEACHER_CREDENTIALS_RESET',
+      targetType: 'TeacherProfile',
+      targetId: profile._id.toString(),
+      metadata: { userId: user._id.toString() },
+      session
+    });
+  });
+
+  return {
+    teacherId: profile._id.toString(),
+    userId: user._id.toString(),
+    isReset: true,
+    temporaryCredentialNotice: {
+      loginId: user.loginId ?? user.email ?? '',
+      email: user.email ?? '',
+      temporaryPassword: rawTempPassword,
+      mustChangePassword
+    }
+  };
 }
 
 export async function getTeacherDetail(instituteId: string, teacherId: string) {

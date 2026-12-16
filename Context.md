@@ -1,412 +1,362 @@
-# KeySpex Tutorials — Project Context
+# KeySpex Tutorials — Teacher View Architecture & Implementation Context
 
-> **Purpose:** Implementation-ready architectural and UI specification for developers and AI coding agents.  
-> **Completed & Protected:** Class Owner experience (`OWNER`, Phases 0–5) and core Student experience (`STUDENT`, Phases S1–S5). See [docs/API.md](./docs/API.md).  
-> **Immediate Addition (Pre-Parent):** **Student Calendar (`STUDENT` Phase S6)** — interactive monthly calendar showing **exam dates**, **timetable**, and **classwork/homework**.  
-> **Primary Focus:** **Parent View (`PARENT`, Phases P1–P5)** — multi-child `GuardianLink` provisioning, **calendar (attendance + exam dates)**, **academics (exams/marks, teacher reviews & timetable — no notes)**, **fees/UPI & shareable receipts**, and **notifications**.  
-> **Deferred:** `TEACHER` view UI/endpoints must not be built yet, though new schemas (`ClassworkTask`, `AttendanceSession`, `AttendanceRecord`, `StudentFeedback`) must be Teacher-ready without future migrations.
-
----
-
-## 1. Product Overview & Scope Boundaries
-
-**KeySpex Tutorials** is a multi-branch coaching-class application (`iOS`, `Android`, and `Web` preview) built with one shared codebase for four user roles:
-
-1. **Class Owner (`OWNER` — Done, Protected)**  
-   Manages branches, students (manual entry and Excel/CSV import), teachers, classes, subjects, timetables, fees, payments, revenue analytics, payment reminders, and portal credential issuance.
-2. **Student (`STUDENT` — Core Done + Phase S6 Calendar Addition)**  
-   Logs in with `studentCode` (`KSPX-0001`) or Email, tracks exam marks & progress, views weekly timetable, views/downloads teacher study materials (notes), views fee dues with UPI payment links and notifications, and views an interactive **Calendar** with **exam dates**, **timetable**, and **classwork/homework**.
-3. **Parent (`PARENT` — Active Focus)**  
-   Receives a Parent Login ID & temporary password via SMS/WhatsApp or directly from the Class Owner, logs in to view all linked children via a **Child Switcher**, checks an interactive **Calendar** showing **day-by-day attendance & exam dates**, tracks **fees & payment history with shareable receipts + UPI links**, reviews **exams/marks, performance trends & teacher reviews/feedback**, views the child's **weekly timetable**, and receives **notifications**. *(Study notes/downloads are intentionally excluded from Parent View.)*
-4. **Teacher (`TEACHER` — Deferred)**  
-   Future portal to view assigned subjects/classes, mark daily batch attendance, post classwork/homework, enter exam/class-test marks, write student reviews/feedback, and upload study materials.
-
-### Non-Regression & Scope Boundary
-- **Do not modify or break existing `OWNER` flows or existing `STUDENT` tabs (`Home`, `Timetable`, `Marks`, `Notes`, `Fees`, `Notifications`, `Profile`).**
-- **Additive `STUDENT` Calendar change (Phase S6 only):**
-  - Add `ClassworkTask` model, `GET /api/v1/student/calendar`, and `(student)/calendar.tsx` reachable via a Calendar icon button in `StudentHeader` and a quick link on Student Home/Timetable—keeping existing Student tabs and tests untouched.
-- **Additive `OWNER` change (Phase P1 only):**
-  - Add a **Parent Portal Access** section inside `mobile/src/app/(owner)/students/[studentId].tsx` (mirroring the existing Student Portal Access card) and `POST /api/v1/students/:studentId/parent-credentials` on the server.
-  - Extend `GET /api/v1/students/:studentId` response with additive `parentCredentialStatus` metadata.
-- Only touch shared auth/app entry files (`login.tsx`, `_layout.tsx`, `index.tsx`, `authStore.ts`) to allow the `PARENT` role alongside `OWNER` and `STUDENT`.
-- **Do not** build `TEACHER` UI screens or teacher-portal routes yet.
-- **Do not** include study notes/materials in `PARENT` routes or UI.
-- Reuse shared components (like `CalendarGrid`) and shared server query helpers—**never duplicate logic** across Student and Parent modules.
+> **Purpose:** Implementation-ready, end-to-end engineering specification for building the **Teacher Portal (`TEACHER`)** in KeySpex Tutorials (`Expo + React Native + Express 5 + MongoDB`).  
+> **Completed & Protected:**
+> - **Class Owner (`OWNER`)**: Multi-branch ops, students, Excel/CSV bulk import, teacher directory & assignments, classes/subjects, weekly timetable, fees/installments/payments/UPI reminders, analytics, and **User Management & Credential Vault** (`(owner)/(tabs)/users.tsx`, `/api/v1/owner/users`).
+> - **Student & Parent Unified Portal (`STUDENT` & `PARENT`)**: Encapsulated under `mobile/src/app/(portal)/` and `server/src/modules/portal/` (`/api/v1/portal/*`), with multi-child `GuardianLink` switcher, interactive calendar, marks & performance trends, teacher reviews, UPI fee payment & shareable receipts, and Student-only study materials (`Notes`).
+> - **Active Focus (`TEACHER`)**: Full implementation of the **Teacher View** across `server/` and `mobile/`.
 
 ---
 
-## 2. Tech Stack & Repository Layout
+## 1. Product Overview & Teacher Scope
 
-Use already-installed dependencies. Do not add new packages without verifying Expo SDK compatibility first.
+**KeySpex Tutorials** is a multi-branch coaching institute management platform (`iOS`, `Android`, and `Web`) built on one shared codebase across four user roles:
+
+1. **Class Owner (`OWNER` — Done, Protected)**
+2. **Student (`STUDENT` — Done, Protected)**
+3. **Parent (`PARENT` — Done, Protected)**
+4. **Teacher (`TEACHER` — Active Implementation Target)**
+
+### Core Teacher Capabilities (Required Scope)
+1. **Teacher ID & Password Login:** Teachers sign in using a **Teacher Login ID** (e.g., `KSPX-T-0001`) or their registered email and password provisioned by the Class Owner (with mandatory first-login password change when `mustChangePassword: true` and Owner visibility via the User Management vault).
+2. **Subject-Scoped Student Progress Tracking:** Teachers view only the branches, classes/batches, and subjects explicitly assigned to them via `TeacherAssignment`, inspect enrolled students' subject-wise marks trends, exam history, and attendance rates, and optionally record subject feedback (`StudentFeedback`).
+3. **Lecture Counter & Weekly Timetable:** Teachers view their weekly recurring timetable (`TimetableEntry`), log conducted lectures (`LectureLog`), and track lecture metrics (total lectures conducted all-time, this month, this week, and per batch/subject).
+4. **Class Test & Exam Marks Entry:** Teachers create assessments (`CLASS_TEST`, `QUIZ`, `MIDTERM`, `FINAL`, `ASSIGNMENT`) for their assigned batch + subject, enter/update marks or absent flags for all students in the batch in one bulk transaction, and publish results (automatically notifying Students and linked Parents).
+5. **Subject & Class Study Materials Upload (`≤ 10 MB` + Image Compression):** Teachers upload **PDFs, compressed Photos (`expo-image-manipulator`), Links, and Text Notes** targeted to a specific assigned `classBatchId` + `subjectId`, enforcing a strict **10 MB per-file limit** and automatic client-side image resizing/compression before upload.
+
+### Non-Regression & Isolation Rules
+- **Do not break** existing `OWNER` routes/tabs (including `(owner)/(tabs)/users.tsx`), unified `(portal)` (`STUDENT` + `PARENT`) routes/tabs, or existing Vitest suites.
+- **Keep Notes Student-Only:** Uploaded `StudyMaterial` items must notify `StudentNotification` (`NOTE_ADDED`) and appear in the Student `Notes` tab, and must **never** create `ParentNotification` items or leak into Parent views.
+- **Strict Assignment Scoping:** A `TEACHER` can **never** read or mutate students, marks, lectures, or study materials outside their `ACTIVE` `TeacherAssignment` records (`{ instituteId, teacherId, branchId, classBatchId, subjectId, status: 'ACTIVE' }`).
+
+---
+
+## 2. Tech Stack & Actual Codebase Layout
 
 ### Mobile (`mobile/`)
-- **Core:** Expo (`~58.1`), React Native (`0.88.2`), React (`19.3.0`), TypeScript (`mobile/src/app/`).
-- **Navigation:** Expo Router (`~58.1`) with typed routes and React Compiler enabled (`mobile/app.json`).
-- **Data & State:** TanStack Query (`@tanstack/react-query`) for server state; Zustand (`authStore.ts`) for session, active branch/date filters, and `selectedChildId` only; Axios (`apiClient.ts`).
-- **Forms & Validation:** React Hook Form + Zod (`zod` v4 + `@hookform/resolvers`).
-- **UI & Media:** `lucide-react-native`, `expo-blur`, `expo-glass-effect`, `react-native-svg`, `react-native-reanimated`.
-- **Device & Files:** `expo-secure-store`, `expo-file-system`, `expo-sharing`, `expo-linking`, `expo-web-browser`.
-- **Existing UI Primitives (`mobile/src/components/ui/`):** `GlassCard`, `SurfaceCard`, `AppButton`, `FormField`, `StatusBadge`, `LoadingSkeleton`, `EmptyState`, `ErrorState`, `AnimatedPressable`, `CollectionBarChart`, `BranchFilterBar`.
+- **Core:** Expo (`~58.1.3`), React Native (`0.88.2`), React (`19.3.0`), TypeScript (`~6.0.3`).
+- **Navigation:** Expo Router (`~58.1.0`) with typed routes (`mobile/src/app/`).
+- **Server & Client State:** TanStack Query (`@tanstack/react-query` `^5.108.7`), Axios (`apiClient.ts`), Zustand (`authStore.ts` for session & lightweight UI filters only).
+- **Forms & Validation:** `react-hook-form` + `zod` v4 (`@hookform/resolvers`).
+- **UI & Charts:** `lucide-react-native`, `expo-blur`, `expo-glass-effect`, `react-native-svg`, `react-native-reanimated`.
+- **Files, Storage & Media:** `expo-secure-store`, `expo-file-system`, `expo-document-picker`, `expo-sharing`, `expo-clipboard`, `expo-linking`, `expo-web-browser`.
+- **Required Expo Additions for Teacher Media Upload:** Install with `npx expo install expo-image-manipulator expo-image-picker` (verify Expo SDK 58 compatibility via `npx expo install`; never mix incompatible native versions).
+- **Reusable UI Primitives (`mobile/src/components/ui/`):** `GlassCard`, `SurfaceCard`, `AppButton`, `FormField`, `StatusBadge`, `LoadingSkeleton`, `EmptyState`, `ErrorState`, `AnimatedPressable`, `CalendarGrid`, `CollectionBarChart`, `BranchFilterBar`.
 - **Theme Tokens (`mobile/src/theme/tokens.ts`):** `Brand`, `Palette`, `Spacing`, `Radii`, `Typography`, `Motion`, `Shadows`.
 
 ### Server (`server/`)
-- **Core:** Node.js, Express 5, TypeScript, Mongoose (MongoDB Atlas, Docker replica set, or `dev:memory`).
-- **Auth & Validation:** `argon2` (`argon2id`), JWT access tokens, rotating SHA-256 refresh tokens, Zod.
-- **Files & Testing:** Multer, ExcelJS, `csv-parse`, Pino logger, Vitest + Supertest.
+- **Core:** Node.js, Express (`^5.3.0`), TypeScript, Mongoose (`^9.13.4`).
+- **Auth & Security:** `argon2` (`argon2id`), AES-256-GCM credential vault (`server/src/utils/credentialVault.ts`), `jsonwebtoken`, `helmet`, `express-rate-limit`, `zod`.
+- **File Uploads & Parsing:** `multer` (`^2.5.0`), `LocalDiskStorageProvider` / `StorageProvider` (`server/src/services/storage/storage.provider.ts`), `exceljs`, `csv-parse`.
+- **Logging & Testing:** `pino` (with secret redaction), `vitest` + `supertest` + `mongodb-memory-server`.
 
-### Key File Map (Full Codebase: Owner, Student & Parent)
+### Repository Map (Current + Teacher Target Files)
 
 ```text
 mobile/src/
 ├── app/
-│   ├── _layout.tsx                       # [Update - Additive] Restore OWNER, STUDENT, and PARENT sessions
-│   ├── index.tsx                         # [Update - Additive] Redirect by role: OWNER, STUDENT, or PARENT
+│   ├── _layout.tsx                          # [Update - Additive] Restore OWNER, STUDENT, PARENT, and TEACHER sessions
+│   ├── index.tsx                            # [Update - Additive] Route TEACHER -> /(teacher)/(tabs)
 │   ├── (auth)/
-│   │   ├── _layout.tsx                   # [Done - Protected] Auth stack layout
-│   │   ├── login.tsx                     # [Update - Additive] Allow PARENT role + __DEV__ Parent quick-fill
-│   │   └── change-password.tsx           # [Done - Protected] Mandatory first-login password update
-│   ├── (owner)/                          # [Done - Protected] Class Owner portal
-│   │   ├── _layout.tsx                   # Owner role guard + stack screens
-│   │   ├── (tabs)/
-│   │   │   ├── _layout.tsx               # 5 Owner bottom tabs
-│   │   │   ├── index.tsx                 # Owner dashboard overview
-│   │   │   ├── students.tsx              # Student directory & search
-│   │   │   ├── academics.tsx             # Branches, classes, subjects, teachers & timetable hub
-│   │   │   ├── fees.tsx                  # Fee plans, assignments & dues
-│   │   │   └── analytics.tsx             # Revenue & collection analytics
-│   │   ├── branches/
-│   │   │   ├── index.tsx                 # Branch list & creation
-│   │   │   └── [branchId].tsx            # Branch detail & settings
-│   │   ├── classes/index.tsx             # Class/batch management
-│   │   ├── fees/
-│   │   │   ├── plans.tsx                 # Standard fee plans
-│   │   │   ├── assign.tsx                # Assign fee to student
-│   │   │   └── record-payment.tsx        # Record manual/UPI payment
-│   │   ├── students/
-│   │   │   ├── new.tsx                   # Create student
-│   │   │   ├── import.tsx                # Excel/CSV bulk student import
-│   │   │   └── [studentId].tsx           # [Update - Additive] Keep Student card + add Parent Portal Access card
-│   │   ├── teachers/
-│   │   │   ├── index.tsx                 # Teacher directory
-│   │   │   └── [teacherId].tsx           # Teacher detail & assignments
-│   │   └── timetable/index.tsx           # Weekly timetable management
-│   ├── (student)/                        # [Done - Protected + Phase S6 Calendar]
-│   │   ├── _layout.tsx                   # [Update - Additive] Register calendar stack screen
-│   │   ├── (tabs)/
-│   │   │   ├── _layout.tsx               # 4 floating glass tabs (Home, Timetable, Marks, Notes)
-│   │   │   ├── index.tsx                 # Student home overview (+ Calendar quick card/link)
-│   │   │   ├── timetable.tsx             # Weekly timetable
-│   │   │   ├── marks.tsx                 # Exam marks & progress chart
-│   │   │   └── notes.tsx                 # Study materials & downloads
-│   │   ├── calendar.tsx                  # [New - Phase S6] Monthly Calendar (exams, timetable, classwork/homework)
-│   │   ├── fees.tsx                      # Fee dues, history & UPI launcher
-│   │   ├── notifications.tsx             # Student notification inbox
-│   │   └── profile.tsx                   # Student profile & logout
-│   └── (parent)/                         # [New] Parent portal route group (NO notes feature)
-│       ├── _layout.tsx                   # Role guard (PARENT) + stack screens
+│   │   ├── _layout.tsx                      # [Done - Protected]
+│   │   ├── login.tsx                        # [Update - Additive] Allow TEACHER role + __DEV__ Teacher quick-fill
+│   │   └── change-password.tsx              # [Done - Protected] Mandatory first-login password update
+│   ├── (owner)/                             # [Done - Protected] 6 tabs: Dashboard, Students, Academics, Fees, Analytics, User Mgmt
+│   ├── (portal)/                            # [Done - Protected] Unified Student & Parent portal
+│   └── (teacher)/                           # [New - Teacher View]
+│       ├── _layout.tsx                      # Role guard (TEACHER) + Stack screens
 │       ├── (tabs)/
-│       │   ├── _layout.tsx               # 4 floating glass tabs (Home, Calendar, Academics, Fees)
-│       │   ├── index.tsx                 # Parent Home overview + today's attendance & fee banner
-│       │   ├── calendar.tsx              # Interactive monthly Calendar (attendance + exam dates) & logs
-│       │   ├── academics.tsx             # Segmented: Exams & Marks + Reviews | Timetable
-│       │   └── fees.tsx                  # Fee dues, UPI launcher, ledger & shareable receipts
-│       ├── notifications.tsx             # In-app Parent notification inbox
-│       └── profile.tsx                   # Parent profile, linked children overview & logout
+│       │   ├── _layout.tsx                  # 4 floating glass tabs (Home, Timetable, Progress, Materials)
+│       │   ├── index.tsx                    # Teacher Home: KPIs (lectures conducted, classes, students), today's schedule, quick actions
+│       │   ├── timetable.tsx                # Weekly timetable (Mon–Sun) + lecture counter & "Log Lecture" sheet
+│       │   ├── progress.tsx                 # Assigned batch/subject selector + student progress list + assessment/marks launch
+│       │   └── materials.tsx                # Upload & manage subject/class notes, links, PDFs & compressed photos
+│       ├── assessments/
+│       │   ├── index.tsx                    # Assessments list & filter by batch/subject/examType
+│       │   ├── new.tsx                      # Create class test / exam & immediately enter marks
+│       │   └── [assessmentId].tsx           # Bulk marks entry grid (score, absent toggle, remarks, publish toggle)
+│       ├── students/
+│       │   └── [studentId].tsx              # Subject-scoped student detail (marks chart, exam history, attendance, feedback)
+│       ├── lectures/
+│       │   └── index.tsx                    # Full conducted lecture history, filter by batch/subject/month & add manual log
+│       └── profile.tsx                      # Teacher profile, assigned branches/batches/subjects, change password & sign out
 ├── components/
-│   ├── parent/                           # [New] ParentHeader (with ChildSwitcher), ReceiptSheet
-│   ├── student/                          # [Update - Additive] StudentHeader (+ Calendar icon button), MarksTrendChart
-│   └── ui/                               # [Done + CalendarGrid] AnimatedPressable, AppButton, BranchFilterBar,
-│                                         #   CalendarGrid [New shared], CollectionBarChart, FormField,
-│                                         #   GlassCard, SurfaceCard, StateView, StatusBadge
+│   ├── teacher/                             # [New] TeacherHeader, LectureLogModal, MaterialUploadSheet, MarksTrendMini
+│   ├── owner/                               # [Done] UserFilterSearchBar
+│   ├── portal/                              # [Done] PortalHeader, ReceiptSheet
+│   └── ui/                                  # [Done] Shared UI kit
 ├── hooks/
-│   ├── useOwnerData.ts                   # [Update - Additive] Add issueParentCredentials mutation
-│   ├── useStudentData.ts                 # [Update - Additive] Add useStudentCalendar hook
-│   └── useParentData.ts                  # [New] Parent TanStack Query hooks keyed by selectedChildId
-├── lib/                                  # [Done] apiClient.ts, queryClient.ts, resolveApiUrl.ts, storage.ts
+│   └── useTeacherData.ts                    # [New] TanStack Query hooks & mutations for /api/v1/teacher/*
 ├── services/
-│   ├── ownerApi.ts                       # [Update - Additive] issueParentCredentials endpoint call
-│   ├── studentApi.ts                     # [Update - Additive] Add getCalendar endpoint call
-│   └── parentApi.ts                      # [New] /api/v1/parent/* API client methods
+│   └── teacherApi.ts                        # [New] Typed Axios client + multipart/form-data upload helper
 ├── store/
-│   └── authStore.ts                      # [Update - Additive] selectedChildId state (cleared on logout)
-├── theme/tokens.ts                       # [Done] Brand, Palette, Spacing, Radii, Typography, Motion, Shadows
-├── types/api.ts                          # [Update - Additive] Calendar, ClassworkTask, Parent, Feedback & Receipt DTOs
-└── utils/                                # [Done] format.ts, studentHelpers.ts
+│   └── authStore.ts                         # [Update - Additive] Add TEACHER support in isPortalRoleSupported & getPortalHomeRoute
+├── types/
+│   └── api.ts                               # [Update - Additive] Teacher DTOs (TeacherHomeData, LectureLogItem, etc.)
+└── utils/
+    └── imageCompression.ts                  # [New] expo-image-manipulator wrapper (resize + JPEG compress + 10 MB guard)
 
 server/src/
-├── app.ts                                # [Update - Additive] Mount /api/v1/parent -> parentPortalRouter
-├── server.ts                             # [Done] Server entrypoint
-├── config/                               # [Done] db.ts, env.ts, logger.ts
+├── app.ts                                   # [Update - Additive] Mount /api/v1/teacher -> teacherPortalRouter
 ├── middleware/
-│   ├── auth.ts                           # [Done] JWT & user status verification
-│   ├── authorize.ts                      # [Update - Additive] requireParentContext, getParentAuth, assertParentChildAccess
-│   └── ...                               # [Done] errorHandler.ts, idempotency.ts, rateLimit.ts, validate.ts
+│   ├── auth.ts                              # [Done] Validates JWT + User.status === 'ACTIVE'
+│   └── authorize.ts                         # [Update - Additive] requireTeacherContext, getTeacherAuth, assertTeacherAssignmentAccess
 ├── models/
-│   ├── User.ts                           # [Done] Supports OWNER, TEACHER, STUDENT, PARENT roles + sparse loginId/email
-│   ├── Institute.ts                      # [Update - Additive] settings.parentCodeNextSeq (default: 1)
-│   ├── Branch.ts                         # [Done] Multi-branch entity
-│   ├── ClassBatch.ts                     # [Done] Batch entity
-│   ├── Subject.ts                        # [Done] Subject entity
-│   ├── TeacherProfile.ts                 # [Done] Teacher profile
-│   ├── TeacherAssignment.ts              # [Done] Teacher-subject-batch link
-│   ├── TimetableEntry.ts                 # [Done] Weekly timetable slots
-│   ├── Student.ts                        # [Done] Student record + guardian metadata
-│   ├── GuardianLink.ts                   # [Done/Verify] Active parentUserId <-> studentId link per institute
-│   ├── FeePlan.ts                        # [Done] Standard fee plan templates
-│   ├── StudentFee.ts                     # [Done] Student fee assignments
-│   ├── Installment.ts                    # [Done] Installment schedules
-│   ├── Payment.ts                        # [Done] Immutable payment & reversal ledger
-│   ├── Assessment.ts                     # [Done] Exams / class tests
-│   ├── StudentMark.ts                    # [Done] Student scores & exam remarks
-│   ├── StudyMaterial.ts                  # [Done] Notes (PDF, image, link, text note — Student only)
-│   ├── StudentNotification.ts            # [Done] Student in-app notifications
-│   ├── NotificationLog.ts                # [Done] External SMS/WhatsApp delivery audit log
-│   ├── AuditLog.ts                       # [Done] Sensitive action audit trail
-│   ├── ImportJob.ts                      # [Done] Excel/CSV import tracking
-│   ├── IdempotencyRecord.ts              # [Done] Idempotent request cache
-│   ├── RefreshToken.ts                   # [Done] Rotating refresh tokens
-│   ├── enums.ts                          # [Done] Shared enums (ROLES, statuses, days, payment modes)
-│   ├── ClassworkTask.ts                  # [New - Phase S6] Daily classwork & homework tasks (Teacher-ready)
-│   ├── AttendanceSession.ts              # [New - Phase P2] Daily batch attendance header (Teacher-ready)
-│   ├── AttendanceRecord.ts               # [New - Phase P2] Per-student daily status: PRESENT | ABSENT | LATE | EXCUSED
-│   ├── StudentFeedback.ts                # [New - Phase P2] Teacher/coaching reviews, category, sentiment & ratings
-│   └── ParentNotification.ts             # [New - Phase P2] In-app alerts for fees, attendance, marks, feedback & timetable
+│   ├── Institute.ts                         # [Update - Additive] settings.teacherCodeNextSeq (default: 1)
+│   ├── User.ts                              # [Done] Supports loginId, email, passwordHash, encryptedPassword (vault)
+│   ├── TeacherProfile.ts                    # [Done] Links userId <-> branchIds, qualification, status
+│   ├── TeacherAssignment.ts                 # [Done] Links teacherId <-> branchId + classBatchId + subjectId
+│   ├── TimetableEntry.ts                    # [Done] Weekly timetable slots
+│   ├── Assessment.ts                        # [Done] Class tests, quizzes, midterms, finals, assignments
+│   ├── StudentMark.ts                       # [Done] Per-student scores, isAbsent, remarks, gradedByUserId
+│   ├── StudyMaterial.ts                     # [Done] PDF, IMAGE, LINK, NOTE scoped to branchId + classBatchId + subjectId
+│   ├── StudentNotification.ts               # [Done] MARKS_PUBLISHED, NOTE_ADDED
+│   ├── ParentNotification.ts                # [Done] MARKS_PUBLISHED (no NOTE_ADDED)
+│   ├── AttendanceSession.ts / AttendanceRecord.ts / StudentFeedback.ts / ClassworkTask.ts  # [Done - Teacher-ready]
+│   └── LectureLog.ts                        # [New] Tracks conducted lectures per teacher/batch/subject/date
 ├── modules/
-│   ├── auth/                             # [Done] admin.routes.ts, auth.routes.ts, auth.service.ts
-│   ├── branches/                         # [Done] branch.routes.ts, branch.service.ts
-│   ├── classes/                          # [Done] class.routes.ts
-│   ├── subjects/                         # [Done] subject.routes.ts
-│   ├── teachers/                         # [Done] teacher.routes.ts, teacher.service.ts
-│   ├── timetable/                        # [Done] timetable.routes.ts, timetable.service.ts
-│   ├── dashboard/                        # [Done] dashboard.routes.ts, dashboard.service.ts
-│   ├── analytics/                        # [Done] analytics.routes.ts, analytics.service.ts
-│   ├── fees/                             # [Done] fee.routes.ts, fee.service.ts
-│   ├── payments/                         # [Done] payment.routes.ts, payment.service.ts
-│   ├── imports/                          # [Done] import.routes.ts, import.service.ts
-│   ├── audit/                            # [Done] audit.service.ts
-│   ├── health/                           # [Done] health.routes.ts
-│   ├── student-portal/                   # [Update - Additive] Add GET /api/v1/student/calendar (keep existing routes intact)
-│   ├── students/                         # [Update - Additive] POST /:studentId/parent-credentials + status in detail
-│   ├── notifications/                    # [Update - Additive] Sync GUARDIAN fee reminders into ParentNotification
-│   └── parent-portal/                    # [New] /api/v1/parent/* routes & service (scoped via GuardianLink)
-├── services/storage/storage.provider.ts  # [Done] LocalDiskStorageProvider + S3-ready file boundary
-├── scripts/
-│   ├── dev-memory.ts                     # [Update - Additive] Seed classwork/homework, demo parent KSPX-P-0001, 2nd sibling, attendance & reviews
-│   └── provision-owner.ts                # [Done] Owner CLI provisioning
-├── types/express.d.ts                    # [Update - Additive] Add ParentAuthContext & req.parentAuth
-└── utils/                                # [Done] csvSafe.ts, money.ts, pagination.ts
+│   ├── teachers/                            # [Update - Additive] Generate KSPX-T-XXXX loginId on createTeacher
+│   ├── users/                               # [Done] Owner User Management & Credential Vault
+│   └── teacher-portal/                      # [New] teacher-portal.routes.ts + teacher-portal.service.ts
+├── services/storage/storage.provider.ts     # [Done] LocalDiskStorageProvider (PDF, JPEG, PNG, WEBP) + S3 boundary
+├── scripts/dev-memory.ts                    # [Update - Additive] Seed demo Teacher (KSPX-T-0001) + assignments + sample lectures
+└── types/express.d.ts                       # [Update - Additive] TeacherAuthContext & req.teacherAuth
 ```
 
 ---
 
-## 3. Core Architecture & Security Rules
+## 3. Core Architecture, RBAC & Security Invariants
 
-- **Strict Server-Side `GuardianLink` Scoping:** Every `/api/v1/parent/*` endpoint that accesses child data must require a `studentId` parameter, validate it as a Mongo `ObjectId`, and verify an `ACTIVE` `GuardianLink` matching `{ instituteId: req.parentAuth.instituteId, parentUserId: req.parentAuth.userId, studentId, status: 'ACTIVE' }`. Never trust `studentId`, `branchId`, or `instituteId` from request bodies/headers without verifying the link.
-- **Active Account & Enrollment Enforcement:** Reject requests if `User.status !== 'ACTIVE'` or `Institute.status !== 'ACTIVE'`. For child-scoped endpoints, block portal access for a child whose `Student.enrollmentStatus` is `DROPPED` or `INACTIVE` (`403 STUDENT_ENROLLMENT_INACTIVE`) while still allowing the parent to switch to another active linked child.
-- **Phone Normalization Consistency:** Normalize `guardianPhone` identically when matching siblings for `GuardianLink` so formatting differences (`+91 98765 43210` vs `9876543210`) do not split accounts. Scope matching strictly within `instituteId`.
-- **Financial Precision:** Store and calculate all amounts as integer `amountPaise` (`100 paise = ₹1 INR`). Never trust client-side fee calculations.
-- **UPI & Receipt Safety:** A `upi://pay?...` link only launches the user's UPI app to initiate payment; never mark a fee paid client-side. Payment receipts reflect only verified `Payment` ledger entries (`entryType: 'PAYMENT'`, with `REVERSAL` history clearly surfaced).
-- **Credential Hygiene:** Hash passwords with `argon2id`. Store tokens in `expo-secure-store` (in-memory fallback on Web), never `AsyncStorage`. Never log plaintext passwords or return them after initial provisioning/reset.
-- **Visibility Control on Reviews:** `StudentFeedback` supports `PARENT_ONLY` and `PARENT_AND_STUDENT`; Parent endpoints return both, while Student endpoints must never expose `PARENT_ONLY` reviews.
-
----
-
-## 4. Student Calendar Addition (Phase S6 — Pre-Parent)
-
-### 4.1 `ClassworkTask` Model (`server/src/models/ClassworkTask.ts`)
-Teacher-ready schema storing daily classwork and homework for a batch:
-- `instituteId`, `branchId`, `classBatchId`, `subjectId`, `teacherId?` (ref `TeacherProfile`), `createdByUserId` (ref `User`)
-- `taskType`: `'CLASSWORK' | 'HOMEWORK'`
-- `title` (`String`, max 160), `description` (`String`, max 2000)
-- `assignedDateKey` (`String`, `YYYY-MM-DD`, indexed), `assignedDate` (`Date`)
-- `dueDateKey?` (`String`, `YYYY-MM-DD`), `dueDate?` (`Date`)
-- `status`: `'ACTIVE' | 'ARCHIVED'` (default `'ACTIVE'`)
-- Indexes: `{ instituteId: 1, classBatchId: 1, status: 1, assignedDateKey: -1 }` and `{ instituteId: 1, classBatchId: 1, dueDateKey: 1 }`.
-
-### 4.2 Student Calendar Endpoint (`GET /api/v1/student/calendar`)
-- Query: `?month=YYYY-MM` (defaults to current month).
-- Aggregates for the authenticated student's `classBatchId` within that month:
-  1. **Exam Dates:** `Assessment` (`status: 'PUBLISHED'`) mapped to `examDate` (`YYYY-MM-DD`).
-  2. **Timetable:** `TimetableEntry` (`status: 'ACTIVE'`) projected by `dayOfWeek` across each day of the month.
-  3. **Classwork & Homework:** `ClassworkTask` (`status: 'ACTIVE'`) mapped to `assignedDateKey` (and `dueDateKey` if homework has a due date).
-- Returns summary counts for the month + a per-day event map so the mobile calendar renders dot indicators and instant day details with a single request.
-
-### 4.3 Student Calendar UI (`mobile/src/app/(student)/calendar.tsx`)
-- Reached from a clean Calendar icon button in `StudentHeader` and a quick link on Student Home (`index.tsx`), leaving all 4 existing Student tabs (`Home`, `Timetable`, `Marks`, `Notes`) untouched.
-- Uses the shared `CalendarGrid` (`mobile/src/components/ui/CalendarGrid.tsx`) with color-coded event dots (`#D64545` / `#FF9638` Exam, `#1769D2` Timetable, `#16865B` Classwork/Homework).
-- Tapping any date shows a crisp sectioned day agenda below the calendar: **Exams**, **Classwork & Homework**, and **Timetable Classes** for that selected date, with category filter chips (`All`, `Exams`, `Classwork/HW`, `Timetable`).
+1. **Teacher Auth Context (`requireTeacherContext` in `server/src/middleware/authorize.ts`):**
+   - Requires `req.auth?.role === 'TEACHER'` and non-null `req.auth.instituteId`.
+   - Loads `TeacherProfileModel.findOne({ userId: req.auth.userId, instituteId: req.auth.instituteId })` and verifies `profile.status === 'ACTIVE'`.
+   - Loads all `ACTIVE` `TeacherAssignmentModel` records for `{ instituteId, teacherId: profile._id, status: 'ACTIVE' }` and attaches `req.teacherAuth`:
+     ```ts
+     export interface TeacherAuthContext extends AuthContext {
+       role: 'TEACHER';
+       instituteId: string;
+       teacherId: string;
+       branchIds: string[];
+       assignments: Array<{
+         assignmentId: string;
+         branchId: string;
+         classBatchId: string;
+         subjectId: string;
+       }>;
+     }
+     ```
+2. **Strict Assignment Boundary (`assertTeacherAssignmentAccess`):**
+   - Every teacher endpoint that touches a `classBatchId` and/or `subjectId` must verify that an `ACTIVE` assignment exists in `req.teacherAuth.assignments` matching `(classBatchId, subjectId)` (and `branchId` if provided).
+   - Never trust `instituteId`, `teacherId`, `branchId`, or `uploadedByUserId` from request bodies; always derive them from `req.teacherAuth` and the verified `ClassBatch` / `TeacherAssignment`.
+   - Reject unpermitted batch/subject access with `403 TEACHER_ASSIGNMENT_DENIED`.
+   - For student-detail endpoints (`/api/v1/teacher/students/:studentId`), verify that the student belongs to `instituteId` AND their `classBatchId` is in the teacher's active assigned `classBatchId`s; return only marks/assessments for subjects assigned to this teacher.
+3. **Upload Security & 10 MB Hard Limit:**
+   - Configure a dedicated Multer middleware (`memoryStorage()`) for teacher study materials with:
+     - `limits: { fileSize: 10 * 1024 * 1024, files: 1 }` (`10 MB` = `10,485,760` bytes). Return a structured `413` / `400 FILE_TOO_LARGE` error (`"File exceeds the 10 MB limit"`) if exceeded.
+     - Validate MIME type against `ALLOWED_MATERIAL_MIME_TYPES` (`application/pdf`, `image/jpeg`, `image/png`, `image/webp`) **and** inspect magic bytes (`%PDF-`, JPEG `FF D8 FF`, PNG `89 50 4E 47`, WEBP `RIFF....WEBP`) before writing to `StorageProvider` so spoofed extensions are rejected.
+     - Store objects under institute-scoped keys: `institutes/${instituteId}/materials/${classBatchId}/${subjectId}/${uuid}-${sanitizedFileName}`.
+   - Never expose raw disk paths (`storageKey`) to clients; serve downloads strictly through authenticated endpoints (`GET /api/v1/teacher/materials/:materialId/download` and existing Student `/api/v1/portal/materials/:materialId/download`).
+4. **Credential Vault & Password Hygiene:**
+   - All newly created or reset Teacher passwords must be hashed with `argon2id` (`passwordHash`) **and** encrypted with `encryptCredentialSecret` (`encryptedPassword`) in `UserModel` so the Class Owner can view/copy/reset them in the **User Management** tab (`(owner)/(tabs)/users.tsx`).
+   - `POST /api/v1/auth/change-password` already updates both `passwordHash` and `encryptedPassword` automatically when the teacher changes their temporary password on first login.
 
 ---
 
-## 5. Parent View — Decisions & Backend Design
+## 4. Feature 1 — Teacher ID Provisioning & Login Flow
 
-### 5.1 Parent Credential Provisioning & Multi-Child `GuardianLink`
+### 4.1 Teacher Login ID Format & Generation
+Currently, `teacher.service.ts` creates Teacher users with `email` only and no `loginId`. Extend provisioning to generate an institute-scoped **Teacher ID** (`KSPX-T-0001`, `KSPX-T-0002`, ...):
+1. **`Institute.ts` Additive Field:** Add `settings.teacherCodeNextSeq: { type: Number, default: 1, min: 1 }`.
+2. **Atomic Generator (`generateNextTeacherLoginId`):** Mirrors `generateNextParentLoginId` in `student.service.ts`: uses `Institute.settings.studentCodePrefix` (default `'KSPX'`) + `'-T-'` + 4-digit zero-padded sequence (`KSPX-T-0001`), checking `UserModel.exists({ loginId: candidate })` in a retry loop.
+3. **Update `createTeacher` (`server/src/modules/teachers/teacher.service.ts`):**
+   - Generate `loginId` inside the transaction and save it on `UserModel` alongside `email`, `passwordHash`, `encryptedPassword`, and `mustChangePassword: true`.
+   - Return `loginId` in `teacher` and `temporaryCredentialNotice` (`{ loginId, email, temporaryPassword, mustChangePassword: true }`).
+   - Update Owner's Add Teacher alert/UI (`mobile/src/app/(owner)/teachers/index.tsx`) to display both **Teacher ID (`loginId`)** and **Temporary Password** with Share/Copy.
+   - Note: `user-management.service.ts` already uses `user.loginId ?? user.email`, so `KSPX-T-0001` will automatically appear as the Teacher's Login ID in the Owner's **User Management** tab!
+4. **Login Compatibility:**
+   - Existing `POST /api/v1/auth/login` (`loginWithPassword`) already inspects `identifier.includes('@')` — if no `@`, it queries `{ loginId: trimmed.toUpperCase() }`, otherwise `{ email: trimmed.toLowerCase() }`. Thus teachers can seamlessly log in with **either** their Teacher ID (`KSPX-T-0001`) or their Email!
+5. **Mobile Auth Entry Updates:**
+   - `mobile/src/store/authStore.ts`: Update `isPortalRoleSupported` to include `'TEACHER'`, extend `PortalHomeRoute` with `'/(teacher)/(tabs)'`, and route `'TEACHER'` -> `'/(teacher)/(tabs)'`.
+   - `mobile/src/app/(auth)/login.tsx`: Add a `__DEV__` quick-fill chip `"Teacher"` (`KSPX-T-0001` / `TeacherPass!2026`, seeded in `dev-memory.ts`).
 
-- **One Parent Account per Guardian Phone (Multi-Child Support):**
-  - Within an `instituteId`, one `PARENT` `User` account corresponds to a unique normalized `guardianPhone`.
-  - When the Owner triggers `POST /api/v1/students/:studentId/parent-credentials` (with `{ sendVia: 'NONE' | 'SMS' | 'WHATSAPP' }`):
-    1. Load `Student` in `auth.instituteId` and normalize `student.guardianPhone`.
-    2. Look for an existing `GuardianLink` for `student._id` or an existing `PARENT` `User` in `instituteId` matching that normalized `guardianPhone`.
-    3. **If no `PARENT` User exists yet:**
-       - Generate a sequential institute-scoped `loginId` using `Institute.settings.studentCodePrefix` + `-P-` + 4-digit padded `Institute.settings.parentCodeNextSeq` (e.g., `KSPX-P-0001`), atomically incrementing `parentCodeNextSeq`.
-       - Create `User` (`role: 'PARENT'`, `name: student.guardianName`, `loginId`, `phone: normalizedPhone`, `instituteId`, `status: 'ACTIVE'`, `mustChangePassword: true`, `argon2id` temp password).
-    4. **If a `PARENT` User already exists:**
-       - Reuse that `PARENT` `User` (and reset password + revoke active `RefreshToken`s when resetting).
-    5. Upsert `ACTIVE` `GuardianLink` records for this `studentId` **and** automatically link any other `ACTIVE` students in the same `instituteId` whose normalized `guardianPhone` matches—so siblings automatically appear in the Parent's **Child Switcher**.
-    6. Return `temporaryCredentialNotice` **once** (`loginId`, `temporaryPassword`, `mustChangePassword`, `linkedChildrenCount`, `deliveryChannel`, `deliveryStatus`), and optionally send via `NotificationProvider` (`templateKey: 'PARENT_CREDENTIALS'`).
-- **Login & First-Login Password Gate:**
-  - Parent signs in via existing `POST /api/v1/auth/login` using their `loginId` (e.g., `KSPX-P-0001`).
-  - If `mustChangePassword` is `true`, root routing forces `/(auth)/change-password`, identical to Student View.
+---
 
-### 5.2 New & Updated Models (Teacher-Ready Schemas)
+## 5. Data Model Additions & Existing Schema Mapping
 
-1. **`Institute` (`server/src/models/Institute.ts`) — Additive**
-   - Add `settings.parentCodeNextSeq` (`Number`, default `1`, min `1`) to generate `KSPX-P-0001`, `KSPX-P-0002`, etc.
+### 5.1 New Model: `LectureLog` (`server/src/models/LectureLog.ts`)
+Tracks every lecture conducted by a teacher for accurate lecture counts and topic history:
 
-2. **`AttendanceSession` (`server/src/models/AttendanceSession.ts`) — New**
-   - Daily batch attendance header: `instituteId`, `branchId`, `classBatchId`, `dateKey` (`YYYY-MM-DD`), `sessionDate` (`Date`), `markedByUserId`, `teacherId?`, `notes?`, `status` (`'SUBMITTED' | 'LOCKED'`).
-   - Unique index on `{ instituteId: 1, classBatchId: 1, dateKey: 1 }`.
+```ts
+export const LECTURE_STATUSES = ['CONDUCTED', 'CANCELLED'] as const;
+export type LectureStatus = (typeof LECTURE_STATUSES)[number];
 
-3. **`AttendanceRecord` (`server/src/models/AttendanceRecord.ts`) — New**
-   - Per-student daily status: `instituteId`, `branchId`, `classBatchId`, `sessionId`, `studentId`, `dateKey`, `sessionDate`, `status` (`'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED'`), `remarks?`, `markedByUserId`.
-   - Unique index on `{ sessionId: 1, studentId: 1 }` and compound index on `{ instituteId: 1, studentId: 1, dateKey: -1 }`.
+export interface ILectureLog {
+  _id: Types.ObjectId;
+  instituteId: Types.ObjectId;
+  branchId: Types.ObjectId;
+  teacherId: Types.ObjectId;
+  classBatchId: Types.ObjectId;
+  subjectId: Types.ObjectId;
+  timetableEntryId?: Types.ObjectId | null;
+  dateKey: string;              // YYYY-MM-DD
+  conductedAt: Date;
+  startTime?: string;           // HH:mm
+  endTime?: string;             // HH:mm
+  durationMinutes: number;      // e.g. 60 (min 5, max 480)
+  topicCovered: string;         // max 200 chars
+  notes?: string;               // max 1000 chars
+  status: LectureStatus;        // 'CONDUCTED' | 'CANCELLED'
+  createdByUserId: Types.ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+}
+```
+- **Indexes:**
+  - `{ instituteId: 1, teacherId: 1, status: 1, dateKey: -1 }` (fast lecture counting & monthly lists)
+  - `{ instituteId: 1, teacherId: 1, classBatchId: 1, subjectId: 1, dateKey: -1 }`
+  - Partial unique index on `{ timetableEntryId: 1, dateKey: 1 }` with `partialFilterExpression: { timetableEntryId: { $type: 'objectId' }, status: 'CONDUCTED' }` so a teacher cannot accidentally double-log the exact same timetable slot on the same date.
 
-4. **`StudentFeedback` (`server/src/models/StudentFeedback.ts`) — New**
-   - Periodic or subject-specific teacher/coaching review complementing per-exam `StudentMark.remarks`:
-     - `instituteId`, `branchId`, `studentId`, `classBatchId?`, `subjectId?`, `teacherId?`, `authorUserId`, `authorRole` (`'OWNER' | 'TEACHER'`)
-     - `periodLabel?`, `category` (`'ACADEMIC' | 'BEHAVIOR' | 'ATTENDANCE' | 'GENERAL'`), `sentiment` (`'POSITIVE' | 'NEUTRAL' | 'NEEDS_ATTENTION'`)
-     - `ratings?`: `{ discipline?: number; participation?: number; homework?: number }` (`1..5`)
-     - `title`, `comment`, `visibility` (`'PARENT_ONLY' | 'PARENT_AND_STUDENT'`), `publishedAt`
-   - Index on `{ instituteId: 1, studentId: 1, publishedAt: -1 }`.
-
-5. **`ParentNotification` (`server/src/models/ParentNotification.ts`) — New**
-   - In-app notifications for Parent users:
-     - `instituteId`, `branchId`, `parentUserId`, `studentId`
-     - `type`: `'FEE_DUE' | 'FEE_OVERDUE' | 'ATTENDANCE_ABSENT' | 'MARKS_PUBLISHED' | 'FEEDBACK_ADDED' | 'TIMETABLE_UPDATED'` *(no `NOTE_ADDED`)*
-     - `title`, `body`, `referenceType?` (`'STUDENT_FEE' | 'ATTENDANCE' | 'ASSESSMENT' | 'FEEDBACK' | 'TIMETABLE'`), `referenceId?`, `upiLink?`, `readAt?`
-   - Index on `{ instituteId: 1, parentUserId: 1, readAt: 1, createdAt: -1 }`.
-   - Update `PaymentReminderJob` (`notification.service.ts`) so when `recipientTargets` includes `'GUARDIAN'` and the student has `ACTIVE` `GuardianLink` records, each linked `parentUserId` receives a synced `ParentNotification` (with `upiLink`).
-
-6. **Dev Seed Data (`server/src/scripts/dev-memory.ts`) — Additive**
-   - Keep existing `OWNER` (`owner@keyspex.local`) and `STUDENT` (`KSPX-0001`) intact.
-   - Seed `ClassworkTask` items (classwork + homework) across the current month for Student Calendar.
-   - Add a 2nd linked sibling student (`KSPX-0002`, sharing the same `guardianPhone`) and demo Parent `KSPX-P-0001` (`ParentPass!2026` in `__DEV__`).
-   - Seed 25–30 days of `AttendanceSession` + `AttendanceRecord` entries (`PRESENT`, `ABSENT`, `LATE`, `EXCUSED`), multiple `StudentFeedback` reviews across subjects/categories, plus `ParentNotification` entries.
-
-### 5.3 Parent API Endpoints (`/api/v1/parent/*`)
-
-All routes require `authenticate` and `requireParentContext`. Every child route enforces `assertParentChildAccess(req.parentAuth, req.params.studentId)`. Study notes/materials endpoints are intentionally omitted.
-
-| Method | Path | Purpose |
+### 5.2 Existing Models Reused Directly (No Migrations Needed)
+| Model | File | How Teacher View Uses It |
 |---|---|---|
-| `GET` | `/api/v1/parent/children` | List all linked children (`GuardianLink` + branch/batch/enrollment summary) and unread notification count. |
-| `GET` | `/api/v1/parent/profile` | Parent user info, institute info, and all linked children metadata. |
-| `GET` | `/api/v1/parent/children/:studentId/home` | Child overview: today's attendance status, next/ongoing class, upcoming exam, fee-due alert, overall marks %, latest review, and unread count. |
-| `GET` | `/api/v1/parent/children/:studentId/calendar` | Monthly **Attendance + Exam Dates** calendar (`?month=YYYY-MM&filter=ALL|ATTENDANCE|EXAMS&status=`), monthly attendance stats (`present`, `absent`, `late`, `excused`, `attendancePct`), specific date check (`?date=YYYY-MM-DD`), and chronological records. |
-| `GET` | `/api/v1/parent/children/:studentId/academics/marks` | Overall average, subject breakdown, trend series, and paginated exam/test scores with teacher exam remarks (`?subjectId=&examType=&page=&limit=`). |
-| `GET` | `/api/v1/parent/children/:studentId/academics/reviews` | Paginated `StudentFeedback` reviews & behavioral/academic ratings (`?category=&subjectId=&page=&limit=`). |
-| `GET` | `/api/v1/parent/children/:studentId/academics/timetable` | Weekly `ACTIVE` timetable for the child's `classBatchId` (`?dayOfWeek=`). |
-| `GET` | `/api/v1/parent/children/:studentId/fees` | Fee summary (`totalPayablePaise`, `totalPaidPaise`, `outstandingPaise`, `overduePaise`), installments, full payment/reversal ledger, and `upiLink` when due. |
-| `GET` | `/api/v1/parent/children/:studentId/payments/:paymentId/receipt` | Verified structured receipt payload (receipt number, institute/branch details, student code/name, fee title, amount, method, date, reference) for display & sharing. |
-| `GET` | `/api/v1/parent/notifications` | Paginated `ParentNotification` inbox (`?studentId=&unreadOnly=&page=&limit=`) + unread count. |
-| `PATCH` | `/api/v1/parent/notifications/:notificationId/read` | Mark a single parent notification as read. |
-| `POST` | `/api/v1/parent/notifications/read-all` | Mark all unread parent notifications as read. |
+| `TeacherProfile` & `TeacherAssignment` | `TeacherProfile.ts`, `TeacherAssignment.ts` | Defines permitted `(branchId, classBatchId, subjectId)` scope |
+| `TimetableEntry` | `TimetableEntry.ts` | Weekly schedule (`ACTIVE` entries filtered by `teacherId`) |
+| `Student` | `Student.ts` | Enrolled students in assigned `classBatchId` (`ACTIVE` enrollment) |
+| `Assessment` | `Assessment.ts` | Class tests & exams created by teacher (`teacherId`, `classBatchId`, `subjectId`) |
+| `StudentMark` | `StudentMark.ts` | Per-student marks, `isAbsent`, `remarks`, `gradedByUserId` |
+| `StudyMaterial` | `StudyMaterial.ts` | Uploaded `PDF`, `IMAGE`, `LINK`, `NOTE` items for a batch + subject |
+| `AttendanceSession` & `AttendanceRecord` | `AttendanceSession.ts`, `AttendanceRecord.ts` | Read attendance % for student progress; optional future/bonus mark-attendance UI |
+| `StudentFeedback` | `StudentFeedback.ts` | Read/write teacher reviews (`PARENT_ONLY` / `PARENT_AND_STUDENT`) |
+| `StudentNotification` & `ParentNotification` | `StudentNotification.ts`, `ParentNotification.ts` | Trigger `MARKS_PUBLISHED` (Student + Parent) and `NOTE_ADDED` (Student only) |
+| `GuardianLink` | `GuardianLink.ts` | Resolve active `parentUserId`s when notifying parents of published marks |
 
 ---
 
-## 6. Parent UI & Glassmorphic Minimalism (`mobile/src/app/(parent)/`)
+## 6. Teacher Portal API Specification (`/api/v1/teacher/*`)
 
-### 6.1 Visual & Performance Principles
-- **Palette (`mobile/src/theme/tokens.ts`):** Primary Blue (`#1769D2`), Deep Blue (`#124A9C`), Light Background (`#F3F7FC`), White (`#FFFFFF`), Accent Orange (`#FF9638`), Success (`#16865B`), Warning (`#D98A19`), Error (`#D64545`).
-- **Selective Glassmorphism:** Use `GlassCard` (`expo-blur` on iOS/Android, translucent `Palette.glassSurface` fallback on Web) **strictly** for hero summary cards and the floating bottom tab bar (`(tabs)/_layout.tsx`) so the UI feels airy, modern, and legible.
-- **High-FPS Minimalist Lists:** Render dense lists (calendar day events, exam rows, review cards, timetable slots, installments, payment ledger) inside crisp `SurfaceCard` (`#FFFFFF`, `#E2EAF3` border) with `FlatList` / memoized rows—avoid nesting `BlurView` inside scroll items so scrolling stays smooth on mid-range Android devices.
-- **Clarity & Breathing Room:** Maximum 2–3 key data points per row, generous `Spacing` (`16px`–`20px`), `StatusBadge` (icon + label), `AnimatedPressable` (`160ms` press feedback), static subtle header tint shapes (no looping animations), and consistent `LoadingSkeleton` / `EmptyState` / `ErrorState` on every view.
+Mount `teacherPortalRouter` at `/api/v1/teacher` in `server/src/app.ts`. Every route uses `authenticate` + `requireTeacherContext`.
 
-### 6.2 Shared Top Header & Child Switcher
-Rendered across all 4 Parent tabs (`ParentHeader`):
-- **Left:** Active Child Switcher pill showing child's initials avatar, full name, and `studentCode · batchName`. If 2+ children are linked via `GuardianLink`, tapping opens a clean bottom sheet to switch `selectedChildId` (automatically updating all child-scoped TanStack Query caches).
-- **Right:** Notification Bell with unread count badge (`→ /(parent)/notifications`) and Profile button (`→ /(parent)/profile`).
-
-### 6.3 4 Floating Glass Bottom Tabs (`mobile/src/app/(parent)/(tabs)/_layout.tsx`)
-
-1. **Home (`index.tsx`)**
-   - **Fee-Due Alert Card** when `outstandingPaise > 0` (taps directly to `fees.tsx`).
-   - **Hero `GlassCard`:** Today's Attendance Status pill (`Present`, `Absent`, `Late`, `Not Marked Yet`) + Today's Next/Ongoing Class + upcoming Exam badge if scheduled soon.
-   - **Quick Metrics Row:** Two balanced `SurfaceCard` tiles for **Monthly Attendance %** (taps to `calendar.tsx`) and **Overall Marks %** (taps to `academics.tsx`).
-   - **Latest Updates:** Clean 2–3 item feed of newest Teacher Review, Exam Score, or Attendance update.
-
-2. **Calendar (`calendar.tsx`)**
-   - **Monthly Summary `GlassCard`:** Attendance percentage, Present / Absent / Late / Excused counts, Upcoming Exams count, and month selector (`< Prev` | `Month Year` | `Next >`).
-   - **Interactive Monthly Calendar Grid (`CalendarGrid`):** Compact 7-column calendar with color-coded status dots (`#16865B` Present, `#D64545` Absent, `#D98A19` Late, `#1769D2` Excused, `#FF9638` Exam Date). Tapping any date updates the **Selected Day Detail** card showing:
-     - **Attendance Status** for that day (*"Present"*, *"Absent"*, *"Late"*, *"Excused"*, or *"No attendance recorded"*) + teacher remark.
-     - **Exam(s) on that Date** (exam title, subject, exam type, max marks), if any.
-   - **Chronological Activity List:** Filter chips (`All`, `Exams`, `Present`, `Absent`, `Late`, `Excused`) + crisp `SurfaceCard` rows.
-
-3. **Academics (`academics.tsx`)** *(No Notes section)*
-   - Clean top **Segmented Pill Switcher** with 2 focused sub-views:
-     - **Exams & Reviews (Default):**
-       - **Exams / Tests & Marks Section:** Performance summary `GlassCard` (overall %, tests taken, top subject), `react-native-svg` progress trend chart (`0–100%`), subject & exam-type filter chips (`Class Test`, `Quiz`, `Midterm`, `Final`, `Assignment`), and paginated test cards showing score, percentage, absent badge, and exam remarks.
-       - **Performance & Teacher Reviews Section:** `StudentFeedback` cards displaying category badge (`Academic`, `Behavior`, `Attendance`, `General`), sentiment pill, optional ratings (`Discipline`, `Participation`, `Homework`), author name, period label, and feedback comment.
-     - **Timetable:** Horizontal Mon–Sun day selector (defaults to current weekday) + crisp `SurfaceCard` class slots (time range, subject, teacher, room).
-
-4. **Fees (`fees.tsx`)**
-   - **Fee Summary `GlassCard`:** Total Payable, Paid, Outstanding, and Overdue amounts in INR.
-   - **"Pay via UPI App" Primary Action:** Opens `upi://pay?...` via `expo-linking` when `outstandingPaise > 0` and `upiLink` is available, with clear helper text: *"Opens your UPI app to initiate payment. Balance updates after institute verification."*
-   - **Installment Schedule:** `SurfaceCard` list with due dates, amounts, and `StatusBadge` (`PAID`, `PARTIAL`, `PENDING`, `OVERDUE`).
-   - **Payment History & Shareable Receipts:** Chronological ledger of `PAYMENT` and `REVERSAL` entries. Tapping any `PAYMENT` row opens a crisp **Receipt Sheet** (`ReceiptSheet`) showing receipt number, student & parent details, fee title, paid amount, payment method, date, and a **"Share Receipt"** button (`Share` / formatted receipt export).
-
-### 6.4 Header / Push Screens (`mobile/src/app/(parent)/`)
-- **Notifications (`notifications.tsx`):** Filter (`All` / `Unread`), `"Mark all read"`, child badge on multi-child alerts, and tap-to-open deep links to `Fees`, `Calendar`, or `Academics (Marks/Reviews/Timetable)`.
-- **Profile (`profile.tsx`):** Parent name, `loginId`, phone, institute name, list of all linked children (with enrollment status & batch), `"Change Password"` link, and `"Sign Out"` action (revokes refresh token and clears `credentialStorage` + `selectedChildId`).
+| Method | Path | Purpose & Key Behavior |
+|---|---|---|
+| `GET` | `/api/v1/teacher/profile` | Teacher user info (`name`, `loginId`, `email`, `phone`), qualification, institute info, assigned branches, and list of active `assignments` (`assignmentId`, `branchId`, `branchName`, `classBatchId`, `classBatchName`, `subjectId`, `subjectName`, `subjectCode`). |
+| `GET` | `/api/v1/teacher/home` | Aggregated Home dashboard: `todayDayOfWeek`, `todaySchedule` (today's `TimetableEntry` slots + whether each slot already has a `CONDUCTED` `LectureLog` for today's `dateKey`), `lectureStats` (`totalConducted`, `thisMonthConducted`, `thisWeekConducted`), `assignedClassesCount`, `assignedSubjectsCount`, `totalStudentsCount`, `recentAssessments` (last 5), and `recentMaterials` (last 5). |
+| `GET` | `/api/v1/teacher/timetable` | Weekly `ACTIVE` `TimetableEntry` slots for `teacherId` (`?dayOfWeek=&branchId=&classBatchId=`), sorted by `dayOfWeek` and `startMinute`, enriched with `todayLogged` / `dateLogged` status for `?dateKey=YYYY-MM-DD`. |
+| `GET` | `/api/v1/teacher/lectures` | Paginated `LectureLog` history (`?month=YYYY-MM&classBatchId=&subjectId=&status=&page=&limit=`) + `summary` (`totalConducted`, `monthConducted`, `weekConducted`, `totalMinutes`, `byBatchSubject` breakdown showing count per batch+subject). |
+| `POST` | `/api/v1/teacher/lectures` | Log a conducted lecture (`{ classBatchId, subjectId, timetableEntryId?, dateKey, startTime?, endTime?, durationMinutes, topicCovered, notes? }`). Validates `assertTeacherAssignmentAccess`; if `timetableEntryId` is given, verifies ownership & derives `durationMinutes`/`startTime`/`endTime` defaults. |
+| `PATCH` | `/api/v1/teacher/lectures/:lectureId` | Edit `topicCovered`, `notes`, `durationMinutes`, or mark `status: 'CANCELLED'` for a lecture owned by `teacherId`. |
+| `GET` | `/api/v1/teacher/progress` | Subject-scoped class progress (`?classBatchId=&subjectId=&search=`). Validates `assertTeacherAssignmentAccess(classBatchId, subjectId)`. Returns batch+subject KPIs (`classAveragePercent`, `assessmentsCount`, `studentsCount`, `lecturesConducted`) and per-student summary (`studentId`, `studentCode`, `fullName`, `testsAttempted`, `averagePercent`, `latestScore`, `attendancePct`, `trendDirection`). |
+| `GET` | `/api/v1/teacher/students/:studentId/progress` | Detailed progress for one student in the teacher's assigned subject(s) (`?subjectId=`). Returns student header, subject-specific `assessments` + `StudentMark` history, `trend` points (`0–100%`), `attendanceSummary`, and `feedback` authored for this student. |
+| `POST` | `/api/v1/teacher/students/:studentId/feedback` | Optional quick feedback/review (`{ subjectId?, category, sentiment, title, comment, visibility, ratings? }`) writing directly to `StudentFeedback` (`authorRole: 'TEACHER'`) and notifying linked Parents (`FEEDBACK_ADDED`). |
+| `GET` | `/api/v1/teacher/assessments` | List assessments created for the teacher's assigned `(classBatchId, subjectId)` pairs (`?classBatchId=&subjectId=&examType=&status=&page=&limit=`) with `gradedCount` / `totalStudentsCount` and class average. |
+| `POST` | `/api/v1/teacher/assessments` | Create a new assessment (`{ classBatchId, subjectId, title, examType, examDate, maxMarks, passingMarks?, remarks?, status: 'DRAFT' \| 'PUBLISHED' }`). Validates `assertTeacherAssignmentAccess`. |
+| `GET` | `/api/v1/teacher/assessments/:assessmentId` | Get assessment metadata + full roster of `ACTIVE` students in `classBatchId` merged with their existing `StudentMark` (`obtainedMarks`, `isAbsent`, `remarks`) so the marks-entry screen loads in one call. |
+| `PUT` | `/api/v1/teacher/assessments/:assessmentId/marks` | Bulk upsert class test marks inside a MongoDB transaction (`{ status?: 'DRAFT' \| 'PUBLISHED', entries: [{ studentId, obtainedMarks: number \| null, isAbsent: boolean, remarks? }] }`). Validates each `studentId` belongs to `assessment.classBatchId`, enforces `0 <= obtainedMarks <= assessment.maxMarks` when `!isAbsent`, and sets `gradedByUserId = req.teacherAuth.userId`. When published, dispatches `MARKS_PUBLISHED` to `StudentNotification` and linked `ParentNotification`s (deduplicated per assessment+recipient or on publish transition). |
+| `GET` | `/api/v1/teacher/materials` | List `ACTIVE` `StudyMaterial` items scoped to the teacher's assigned `(classBatchId, subjectId)` pairs (`?classBatchId=&subjectId=&materialType=&search=&page=&limit=`). |
+| `POST` | `/api/v1/teacher/materials` | Upload a note, link, PDF, or compressed photo. Accepts `multipart/form-data` (Multer 10 MB file limit) for `PDF` / `IMAGE`, or JSON/multipart for `LINK` / `NOTE`. Validates `assertTeacherAssignmentAccess(classBatchId, subjectId)`, validates magic bytes + 10 MB cap, writes binary via `StorageProvider`, saves `StudyMaterial`, creates `StudentNotification` (`NOTE_ADDED`) for all `ACTIVE` students in `classBatchId` (never `ParentNotification`), and records `AuditLog`. |
+| `GET` | `/api/v1/teacher/materials/:materialId/download` | Streams the uploaded PDF/image if the material's `(classBatchId, subjectId)` is in `req.teacherAuth.assignments`. |
+| `DELETE` | `/api/v1/teacher/materials/:materialId` | Archives (`status: 'ARCHIVED'`) a material uploaded by/assigned to this teacher (and optionally removes stored object or keeps audit trail). |
 
 ---
 
-## 7. Build Plan & Verification
+## 7. Mobile UI & Media Compression Spec (`mobile/src/app/(teacher)/`)
 
-Implement one phase at a time; run verification after each phase and confirm existing `OWNER` and `STUDENT` suites remain green.
+### 7.1 Visual System & Performance Guidelines
+- Reuse `Palette` (`#1769D2` Primary Blue, `#124A9C` Deep Blue, `#F3F7FC` Background, `#FFFFFF` Surface, `#FF9638` Accent Orange, `#16865B` Success, `#D98A19` Warning, `#D64545` Error).
+- **Selective Glassmorphism:** Use `GlassCard` for the top hero summary card and the floating bottom tab bar (`(teacher)/(tabs)/_layout.tsx`, matching `(portal)/(tabs)/_layout.tsx` aesthetic). Use crisp `SurfaceCard` + `FlatList` for lists and marks entry rows.
+- Every data screen must implement `LoadingSkeleton`, `EmptyState`, `ErrorState`, and `RefreshControl`.
 
-### Phase S6 — Student Calendar & Classwork/Homework (Pre-Parent)
-- Create `ClassworkTask` model (`server/src/models/ClassworkTask.ts`), seed sample classwork/homework in `dev-memory.ts`, and add `GET /api/v1/student/calendar` in `student-portal` (aggregating `Assessment` exam dates, `TimetableEntry` slots, and `ClassworkTask` items).
-- Build shared `CalendarGrid` (`mobile/src/components/ui/CalendarGrid.tsx`), add `useStudentCalendar`, add Calendar icon button in `StudentHeader`, and implement `(student)/calendar.tsx`.
-- **Done when:** Student can inspect any month/day on the calendar to view exams, timetable classes, and classwork/homework, and all existing `OWNER` & `STUDENT` tests pass.
+### 7.2 4 Floating Glass Bottom Tabs (`mobile/src/app/(teacher)/(tabs)/_layout.tsx`)
+1. **Home (`index.tsx`):**
+   - `TeacherHeader`: Displays teacher name, Teacher ID pill (`KSPX-T-0001`), institute name, and Profile button (`→ /(teacher)/profile`).
+   - **Hero `GlassCard`:** Lectures Conducted counter (**Total**, **This Month**, **This Week**) with `"View History"` link (`→ /(teacher)/lectures`) + Today's Next/Active Class banner.
+   - **Today's Schedule Section:** Today's timetable slots with a one-tap `"Log Lecture"` button on unlogged slots (opens `LectureLogModal` prefilled with batch, subject, time, and duration).
+   - **Quick Actions Row:** `"Enter Test Marks"` (`→ /(teacher)/assessments/new`), `"Upload Notes / Photo"` (`→ /(teacher)/(tabs)/materials`).
+   - **Recent Assessments & Uploads:** Compact 2–3 row summary cards.
 
-### Phase P1 — Parent Auth, `GuardianLink` & Owner Provisioning
-- Add `Institute.settings.parentCodeNextSeq`, `ParentAuthContext`, `requireParentContext`, and `assertParentChildAccess`.
-- Implement `POST /api/v1/students/:studentId/parent-credentials` (normalized phone matching, auto-linking siblings in `GuardianLink`, one-time `temporaryCredentialNotice`, optional SMS/WhatsApp dispatch) and additive `parentCredentialStatus` in `GET /api/v1/students/:studentId`.
-- Add the **"Parent Portal Access"** card in `mobile/src/app/(owner)/students/[studentId].tsx`.
-- **Done when:** Owner can issue/reset parent credentials, siblings sharing a `guardianPhone` auto-link to one Parent `User`, Parent can log in & complete first-login password change, and all existing `OWNER` & `STUDENT` tests pass.
+2. **Timetable (`timetable.tsx`):**
+   - **Lecture Summary Strip:** Compact `SurfaceCard` stats (`Total Lectures`, `This Month`, `Hours Taught`) + `"Breakdown by Class & Subject"` button (`→ /(teacher)/lectures`).
+   - **Mon–Sun Day Selector:** Defaults to today's weekday, showing all `ACTIVE` slots for that day (`time range`, `subject`, `classBatchName`, `room`, `branchName`, `periodLabel`).
+   - **One-Tap Lecture Logging:** Each slot for today shows `"Logged ✓"` or `"Mark Conducted"` to record a `LectureLog` with `topicCovered`.
 
-### Phase P2 — Attendance, `StudentFeedback`, `ParentNotification`, APIs & Seed Data
-- Create `AttendanceSession`, `AttendanceRecord`, `StudentFeedback`, and `ParentNotification` models.
-- Implement `/api/v1/parent/*` routes and service (`parent-portal`), including `/calendar` (attendance + exam dates), `/academics/marks`, `/academics/reviews`, `/academics/timetable`, `/fees`, and `/payments/:paymentId/receipt` (no study notes/materials routes).
-- Sync `PaymentReminderJob` (`GUARDIAN` target) into `ParentNotification` and extend `dev-memory.ts` with demo Parent `KSPX-P-0001`, 2nd linked child `KSPX-0002`, attendance history, and teacher reviews.
-- **Done when:** Supertest suite verifies strict `GuardianLink` isolation, inactive-child blocking, calendar attendance & exam date lookups, feedback visibility, and receipt payloads.
+3. **Progress (`progress.tsx`):**
+   - **Assigned Class/Batch & Subject Selector:** Horizontal selector chips populated exclusively from the teacher's `assignments` (defaults to the first assignment).
+   - **Subject Progress Summary `GlassCard`:** Class Average %, Total Class Tests, Enrolled Students, Lectures Conducted, and `"New Class Test"` CTA (`→ /(teacher)/assessments/new`).
+   - **Search & Student List (`FlatList`):** Search by student name or `studentCode`. Each student card displays `fullName`, `studentCode`, `averagePercent`, `testsAttempted`, `attendancePct`, and trend badge (`Improving`, `Steady`, `Needs Attention`).
+   - Tapping a student opens `/(teacher)/students/[studentId]` with full subject exam history, `react-native-svg` score trend chart, and optional Teacher Feedback composer.
+   - Top segmented toggle or `"Assessments"` button switches/pushes to `/(teacher)/assessments` to open any existing test for marks entry.
 
-### Phase P3 — Mobile Auth Routing, Child Switcher & Parent Shell
-- Update `_layout.tsx`, `index.tsx`, `login.tsx` (allow `PARENT` + `__DEV__` Parent quick-fill), and `authStore.ts` (`selectedChildId`).
-- Build `parentApi.ts`, `useParentData.ts`, `ParentHeader` with `ChildSwitcher` bottom sheet, and `(parent)/_layout.tsx` + `(tabs)/_layout.tsx` (4 floating glass tabs: `Home`, `Calendar`, `Academics`, `Fees`).
-- **Done when:** `OWNER`, `STUDENT`, and `PARENT` sessions route cleanly and switching children updates queries seamlessly.
+4. **Materials (`materials.tsx`):**
+   - **Assignment Filter Chips:** Filter by assigned `Class/Batch` + `Subject` and `MaterialType` (`All`, `PDF`, `IMAGE`, `LINK`, `NOTE`).
+   - **Upload Composer / Bottom Sheet (`MaterialUploadSheet`):**
+     - Select target **Class/Batch & Subject** (from `assignments` only).
+     - Choose **Type**:
+       - `Photo (Image)`: Pick from Camera or Photo Library via `expo-image-picker` (or `expo-document-picker`).
+       - `PDF Document`: Pick via `expo-document-picker` (`application/pdf`).
+       - `Link`: Enter validated `https://...` URL.
+       - `Text Note`: Enter rich `contentText` (max 5000 chars).
+     - Title & optional description.
+   - **Client-Side Image Compression (`mobile/src/utils/imageCompression.ts`):**
+     - Use `expo-image-manipulator` (`ImageManipulator.manipulateAsync` or `ImageManipulator.manipulate(uri).resize({ width: 1600 }).renderAsync()` -> `.saveAsync({ compress: 0.72, format: SaveFormat.JPEG })`) whenever an image is picked.
+     - Automatically downscale large camera photos (max width `1600px`, preserving aspect ratio) and re-encode as compressed JPEG (`0.72` quality; if still > 8 MB, run a second pass at `width: 1200`, `compress: 0.55`).
+     - Display original size → compressed size badge (e.g. `4.8 MB → 420 KB saved 91%`) in the upload sheet before submitting.
+     - **Hard 10 MB Validation (`MAX_MATERIAL_FILE_BYTES = 10 * 1024 * 1024`):** Reject any PDF or compressed image > `10 MB` client-side with a clear message before calling the API, matching the server's Multer `10 MB` limit.
+   - **Materials List:** Displays uploaded items with file size, type badge, batch/subject label, preview/download action, and archive/delete button.
 
-### Phase P4 — Parent Home & Calendar Screens
-- Implement `(parent)/(tabs)/index.tsx` and `(parent)/(tabs)/calendar.tsx` reusing shared `CalendarGrid` to display child attendance statuses and exam dates per day, plus filterable activity logs.
-- **Done when:** Daily attendance + exam date lookups and monthly summaries render smoothly with loading, empty, and error states.
+### 7.3 Stack Screens (`mobile/src/app/(teacher)/`)
+- **`assessments/new.tsx` & `assessments/[assessmentId].tsx`:**
+  - Create test (`title`, `classBatchId + subjectId`, `examType`, `examDate`, `maxMarks`, `passingMarks`).
+  - Bulk Marks Entry screen: Displays all `ACTIVE` students in the batch with numeric score input (validated `0..maxMarks`), `Absent` toggle (clears/disables score input), optional per-student remark, `"Save as Draft"` button, and `"Publish Marks"` button (with confirmation summary: graded count, absent count, class average).
+- **`lectures/index.tsx`:**
+  - Full conducted lecture log with month switcher, batch/subject filters, per-subject lecture count breakdown, `"Add Extra Lecture"` modal, and edit/cancel support.
+- **`students/[studentId].tsx`:**
+  - Student's progress in the teacher's subject(s): marks chart, individual test scores, attendance summary, and optional `StudentFeedback` composer (`PARENT_ONLY` vs `PARENT_AND_STUDENT`).
+- **`profile.tsx`:**
+  - Displays Teacher Name, Teacher Login ID (`KSPX-T-0001`), Email, Phone, Qualification, Assigned Branches & Subjects, `"Change Password"` link (`/(auth)/change-password`), and `"Sign Out"` action.
 
-### Phase P5 — Parent Academics (Exams, Reviews, Timetable), Fees/Receipts, Notifications & Profile
-- Implement `(parent)/(tabs)/academics.tsx` (2-part segmented view: Exams & Marks + Reviews, and Timetable — no Notes), `(parent)/(tabs)/fees.tsx` (UPI launcher + Ledger + `ReceiptSheet` sharing), `notifications.tsx`, and `profile.tsx`.
-- **Done when:** All typecheck, lint, unit/integration tests, and builds pass across `server/` and `mobile/` with zero regressions to `OWNER` or `STUDENT`.
+---
+
+## 8. Phased Implementation Plan & Verification
+
+Execute sequentially; keep all existing `OWNER`, `(portal)` (`STUDENT` + `PARENT`), and `USER_MANAGEMENT` tests green after every phase.
+
+### Phase T1 — Teacher Login ID (`KSPX-T-XXXX`), Auth Context & `LectureLog` Model
+- Add `Institute.settings.teacherCodeNextSeq` (`Institute.ts`), `generateNextTeacherLoginId` in `teacher.service.ts`, and update `createTeacher` + Owner UI (`(owner)/teachers/index.tsx`) to issue and display `KSPX-T-XXXX` alongside `encryptedPassword`.
+- Add `TeacherAuthContext`, `requireTeacherContext`, `getTeacherAuth`, and `assertTeacherAssignmentAccess` in `authorize.ts` & `express.d.ts`.
+- Create `LectureLog` model (`server/src/models/LectureLog.ts`) and seed a demo Teacher (`KSPX-T-0001` / `TeacherPass!2026`, `encryptedPassword` stored, `TeacherAssignment`s, sample `LectureLog`s, `Assessment`s, `StudentMark`s, and `StudyMaterial`s) in `server/src/scripts/dev-memory.ts`.
+- **Done when:** Teacher can sign in with `KSPX-T-0001` or email via `/api/v1/auth/login`, Owner sees `KSPX-T-0001` and password in User Management, and `requireTeacherContext` enforces active teacher + institute checks.
+
+### Phase T2 — Teacher Portal Backend APIs (`/api/v1/teacher/*`)
+- Implement `server/src/modules/teacher-portal/teacher-portal.service.ts` and `teacher-portal.routes.ts` and mount at `/api/v1/teacher` in `server/src/app.ts`.
+- Implement profile, home overview, weekly timetable, lecture counter & logging (`LectureLog`), subject-scoped student progress + feedback, assessments & transactional bulk marks entry (`MARKS_PUBLISHED` notifications to Students & linked Parents), and study materials upload/download/archive (Multer 10 MB limit, magic-byte validation, `StorageProvider`, `NOTE_ADDED` to `StudentNotification` only).
+- Write comprehensive Supertest suite `server/test/teacher-portal.test.ts` covering:
+  - `KSPX-T-XXXX` login & mandatory password change.
+  - Strict `TeacherAssignment` isolation (403 on unassigned batch/subject or cross-institute access).
+  - Lecture counter & duplicate timetable-slot guard.
+  - Bulk marks validation (`obtainedMarks > maxMarks` rejected, `isAbsent` handling, `StudentNotification` + `ParentNotification` sync).
+  - 10 MB upload limit enforcement, MIME/magic-byte validation, download authorization, and verifying `NOTE_ADDED` never leaks into `ParentNotification`.
+- **Done when:** `npm --prefix server run typecheck`, `npm --prefix server run lint`, and `npm --prefix server test` all pass.
+
+### Phase T3 — Mobile Auth Routing, `expo-image-manipulator`, API Client & Teacher Shell
+- Install `expo-image-manipulator` and `expo-image-picker` in `mobile/` (`npx expo install expo-image-manipulator expo-image-picker`).
+- Update `authStore.ts`, `_layout.tsx`, `index.tsx`, and `(auth)/login.tsx` to support `TEACHER`.
+- Add Teacher DTOs in `mobile/src/types/api.ts`, `mobile/src/services/teacherApi.ts`, `mobile/src/hooks/useTeacherData.ts`, and `mobile/src/utils/imageCompression.ts`.
+- Create `(teacher)/_layout.tsx`, `(teacher)/(tabs)/_layout.tsx` (4 floating glass tabs: `Home`, `Timetable`, `Progress`, `Materials`), `TeacherHeader`, and `(teacher)/profile.tsx`.
+- **Done when:** Teacher logs in with `KSPX-T-0001`, completes first-login password change if flagged, and navigates cleanly across the 4 tabs and profile.
+
+### Phase T4 — Teacher Home, Weekly Timetable & Lecture Tracking Screens
+- Implement `(teacher)/(tabs)/index.tsx`, `(teacher)/(tabs)/timetable.tsx`, `(teacher)/lectures/index.tsx`, and `LectureLogModal`.
+- **Done when:** Teacher sees total/monthly/weekly lectures conducted, inspects Mon–Sun timetable, and marks scheduled/extra lectures as conducted with instant cache updates.
+
+### Phase T5 — Student Progress, Bulk Class Test Marks Entry & Compressed Study Materials Upload
+- Implement `(teacher)/(tabs)/progress.tsx`, `(teacher)/students/[studentId].tsx`, `(teacher)/assessments/index.tsx`, `assessments/new.tsx`, `assessments/[assessmentId].tsx`, `(teacher)/(tabs)/materials.tsx`, and `MaterialUploadSheet` (with `expo-image-manipulator` compression preview & 10 MB limit guard).
+- Add unit tests in `mobile/test/teacher-helpers.test.ts` for marks validation, lecture stats formatting, and 10 MB / compression threshold helpers.
+- **Done when:** All `typecheck`, `lint`, and `test` suites pass across both `server/` and `mobile/`.
 
 ### Verification Commands (Repo Root)
 ```bash
-npm run typecheck
-npm run lint
-npm test
-npm run build
+npm --prefix server run typecheck
+npm --prefix server run lint
+npm --prefix server test
+npm --prefix mobile run lint
+npm --prefix mobile test
 ```
-
----
-
-## 8. Deferred Decisions (Do Not Build Yet)
-
-- **Teacher View (`TEACHER`):** Teacher portal login/tabs, mark-entry UI, classwork/homework composer (will write directly to `ClassworkTask`), attendance marking UI (will write directly to `AttendanceSession` / `AttendanceRecord`), and review composer UI (will write directly to `StudentFeedback`).
-- **Owner Attendance / Feedback / Classwork Management UI:** Optional future Owner screens; current scope focuses on Student Calendar (`S6`) and Parent View (`P1`–`P5`) without altering existing Owner tabs.
-- **Production Services:** Live WhatsApp BSP / DLT SMS templates, S3/R2 storage configuration, and verified payment gateway webhooks.

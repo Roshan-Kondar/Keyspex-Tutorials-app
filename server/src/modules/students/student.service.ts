@@ -16,6 +16,7 @@ import { RefreshTokenModel } from '../../models/RefreshToken.js';
 import { StudentModel, type IStudent } from '../../models/Student.js';
 import { StudentFeeModel } from '../../models/StudentFee.js';
 import { UserModel } from '../../models/User.js';
+import { encryptCredentialSecret } from '../../utils/credentialVault.js';
 import { buildPagination, toPaginatedResult } from '../../utils/pagination.js';
 import { buildTrailingPhoneRegex, normalizePhone, phonesMatch } from '../../utils/phone.js';
 import { recordAuditLog } from '../audit/audit.service.js';
@@ -738,6 +739,7 @@ export async function issueStudentCredentials(params: {
   actorUserId: string;
   studentId: string;
   sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
+  customPassword?: string;
 }) {
   assertValidObjectId(params.studentId, 'studentId');
   const student = await StudentModel.findOne({
@@ -781,8 +783,11 @@ export async function issueStudentCredentials(params: {
     }
   }
 
-  const rawTempPassword = `KSPX-${crypto.randomBytes(5).toString('base64url')}`;
+  const customPwd = params.customPassword?.trim();
+  const rawTempPassword = customPwd || `KSPX-${crypto.randomBytes(5).toString('base64url')}`;
+  const mustChangePassword = !customPwd;
   const passwordHash = await argon2.hash(rawTempPassword, { type: argon2.argon2id });
+  const encryptedPassword = encryptCredentialSecret(rawTempPassword);
   const isReset = Boolean(existingUser);
 
   const provisionedUserId = await runInTransaction(async (session) => {
@@ -797,8 +802,9 @@ export async function issueStudentCredentials(params: {
             loginId,
             phone: student.phone,
             passwordHash,
+            encryptedPassword,
             status: 'ACTIVE',
-            mustChangePassword: true,
+            mustChangePassword,
             ...(safeEmail ? { email: safeEmail } : {})
           }
         },
@@ -819,10 +825,11 @@ export async function issueStudentCredentials(params: {
             ...(safeEmail ? { email: safeEmail } : {}),
             phone: student.phone,
             passwordHash,
+            encryptedPassword,
             role: 'STUDENT',
             instituteId: params.instituteId,
             status: 'ACTIVE',
-            mustChangePassword: true
+            mustChangePassword
           }
         ],
         session ? { session } : undefined
@@ -878,7 +885,7 @@ export async function issueStudentCredentials(params: {
     temporaryCredentialNotice: {
       loginId,
       temporaryPassword: rawTempPassword,
-      mustChangePassword: true,
+      mustChangePassword,
       deliveryChannel: channel,
       deliveryStatus
     }
@@ -890,6 +897,7 @@ export async function issueParentCredentials(params: {
   actorUserId: string;
   studentId: string;
   sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
+  customPassword?: string;
 }) {
   assertValidObjectId(params.studentId, 'studentId');
   const student = await StudentModel.findOne({
@@ -963,8 +971,11 @@ export async function issueParentCredentials(params: {
     }
   }
 
-  const rawTempPassword = `KSPX-${crypto.randomBytes(5).toString('base64url')}`;
+  const customPwd = params.customPassword?.trim();
+  const rawTempPassword = customPwd || `KSPX-${crypto.randomBytes(5).toString('base64url')}`;
+  const mustChangePassword = !customPwd;
   const passwordHash = await argon2.hash(rawTempPassword, { type: argon2.argon2id });
+  const encryptedPassword = encryptCredentialSecret(rawTempPassword);
   const isReset = Boolean(existingParent);
 
   const provisioned = await runInTransaction(async (session) => {
@@ -983,8 +994,9 @@ export async function issueParentCredentials(params: {
             loginId,
             phone: normalizedGuardianPhone || student.guardianPhone,
             passwordHash,
+            encryptedPassword,
             status: 'ACTIVE',
-            mustChangePassword: true
+            mustChangePassword
           }
         },
         session ? { session } : undefined
@@ -1004,10 +1016,11 @@ export async function issueParentCredentials(params: {
             loginId,
             phone: normalizedGuardianPhone || student.guardianPhone,
             passwordHash,
+            encryptedPassword,
             role: 'PARENT',
             instituteId: params.instituteId,
             status: 'ACTIVE',
-            mustChangePassword: true
+            mustChangePassword
           }
         ],
         session ? { session } : undefined
@@ -1094,7 +1107,7 @@ export async function issueParentCredentials(params: {
     temporaryCredentialNotice: {
       loginId: provisioned.loginId,
       temporaryPassword: rawTempPassword,
-      mustChangePassword: true,
+      mustChangePassword,
       deliveryChannel: channel,
       deliveryStatus
     }

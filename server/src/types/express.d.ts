@@ -24,6 +24,8 @@ export interface ParentAuthContext extends AuthContext {
   linkedStudentIds: string[];
 }
 
+export type PortalAuthContext = StudentAuthContext | ParentAuthContext;
+
 export interface ValidatedRequestData {
   body?: unknown;
   query?: unknown;
@@ -35,6 +37,7 @@ declare module 'express-serve-static-core' {
     auth?: AuthContext;
     studentAuth?: StudentAuthContext;
     parentAuth?: ParentAuthContext;
+    portalAuth?: PortalAuthContext;
     validated?: ValidatedRequestData;
   }
 }

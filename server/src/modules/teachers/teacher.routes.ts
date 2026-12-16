@@ -15,6 +15,7 @@ import {
   getTeacherDetail,
   listTeachers,
   removeTeacherAssignment,
+  resetTeacherCredentials,
   updateTeacher
 } from './teacher.service.js';
 
@@ -114,6 +115,21 @@ teacherRouter.patch(
       ...body
     });
     res.status(200).json({ success: true, data: teacher });
+  }
+);
+
+teacherRouter.post(
+  '/:teacherId/credentials',
+  validateRequest({ params: teacherParamsSchema }),
+  async (req, res) => {
+    const auth = getOwnerAuth(req);
+    const params = getValidatedParams<z.infer<typeof teacherParamsSchema>>(req);
+    const data = await resetTeacherCredentials({
+      instituteId: auth.instituteId,
+      actorUserId: auth.userId,
+      teacherId: params.teacherId
+    });
+    res.status(200).json({ success: true, data });
   }
 );
 

@@ -4,6 +4,7 @@ import {
   BookOpen,
   CreditCard,
   LayoutDashboard,
+  ShieldCheck,
   Users
 } from 'lucide-react-native';
 import React from 'react';
@@ -33,8 +34,8 @@ export default function OwnerTabsLayout() {
           paddingTop: 6
         },
         tabBarLabelStyle: {
-          fontSize: 11,
-          lineHeight: 14,
+          fontSize: 10,
+          lineHeight: 13,
           fontWeight: '600'
         }
       }}
@@ -72,6 +73,13 @@ export default function OwnerTabsLayout() {
         options={{
           title: 'Analytics',
           tabBarIcon: ({ color }) => <BarChart3 size={21} color={color} />
+        }}
+      />
+      <Tabs.Screen
+        name="users"
+        options={{
+          title: 'User Mgmt',
+          tabBarIcon: ({ color }) => <ShieldCheck size={21} color={color} />
         }}
       />
     </Tabs>

@@ -7,6 +7,7 @@ import type { Role } from '../models/enums.js';
 import type {
   AuthContext,
   ParentAuthContext,
+  PortalAuthContext,
   StudentAuthContext
 } from '../types/express.js';
 import { AppError } from './errorHandler.js';
@@ -134,6 +135,41 @@ export function getParentAuth(req: Request): ParentAuthContext {
     throw new AppError(403, 'FORBIDDEN', 'Parent context is required');
   }
   return req.parentAuth;
+}
+
+export async function requirePortalContext(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  if (!req.auth) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+
+  if (req.auth.role === 'STUDENT') {
+    await requireStudentContext(req, res, () => {
+      req.portalAuth = req.studentAuth;
+      next();
+    });
+    return;
+  }
+
+  if (req.auth.role === 'PARENT') {
+    await requireParentContext(req, res, () => {
+      req.portalAuth = req.parentAuth;
+      next();
+    });
+    return;
+  }
+
+  throw new AppError(403, 'FORBIDDEN', 'Student or Parent portal access is required');
+}
+
+export function getPortalAuth(req: Request): PortalAuthContext {
+  if (!req.portalAuth) {
+    throw new AppError(403, 'FORBIDDEN', 'Portal context is required');
+  }
+  return req.portalAuth;
 }
 
 export async function assertParentChildAccess(

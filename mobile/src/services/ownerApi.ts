@@ -1,6 +1,7 @@
 import { apiClient, getApiBaseUrl } from '@/lib/apiClient';
 import { credentialStorage } from '@/lib/storage';
 import type {
+  AccountStatus,
   AnalyticsOverview,
   ApiSuccessResponse,
   BranchItem,
@@ -13,6 +14,10 @@ import type {
   FeePlanItem,
   FeeSourceType,
   LoginResult,
+  ManagedCredentialStatus,
+  ManagedUserResetResult,
+  ManagedUserRole,
+  ManagedUsersResponse,
   OwnerProfile,
   PaginatedResponse,
   ParentCredentialsResult,
@@ -559,5 +564,84 @@ export const ownerApi = {
       params
     });
     return res.data.data;
+  },
+
+  // Owner User Management & Credential Vault
+  async listManagedUsers(params: {
+    role?: ManagedUserRole | 'ALL';
+    branchId?: string;
+    classBatchId?: string;
+    status?: ManagedCredentialStatus | 'ALL';
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<ManagedUsersResponse> {
+    const res = await apiClient.get<ApiSuccessResponse<ManagedUsersResponse>>('/owner/users', {
+      params
+    });
+    return res.data.data;
+  },
+
+  async issueOrResetManagedUserCredentials(body: {
+    role: ManagedUserRole;
+    userId?: string;
+    studentId?: string;
+    teacherId?: string;
+    sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
+    customPassword?: string;
+  }): Promise<ManagedUserResetResult> {
+    const res = await apiClient.post<ApiSuccessResponse<ManagedUserResetResult>>(
+      '/owner/users/credentials',
+      body
+    );
+    return res.data.data;
+  },
+
+  async updateManagedUserStatus(
+    userId: string,
+    status: 'ACTIVE' | 'INACTIVE'
+  ): Promise<{ userId: string; role: ManagedUserRole; status: AccountStatus }> {
+    const res = await apiClient.patch<
+      ApiSuccessResponse<{ userId: string; role: ManagedUserRole; status: AccountStatus }>
+    >(`/owner/users/${userId}/status`, { status });
+    return res.data.data;
+  },
+
+  async exportManagedUsersCsvText(params: {
+    role?: ManagedUserRole | 'ALL';
+    branchId?: string;
+    classBatchId?: string;
+    status?: ManagedCredentialStatus | 'ALL';
+    search?: string;
+  }): Promise<string> {
+    const res = await apiClient.get<string>('/owner/users/export.csv', {
+      params,
+      responseType: 'text'
+    });
+    return res.data;
+  },
+
+  async getManagedUsersExportInfo(params: {
+    role?: ManagedUserRole | 'ALL';
+    branchId?: string;
+    classBatchId?: string;
+    status?: ManagedCredentialStatus | 'ALL';
+    search?: string;
+  }): Promise<{ url: string; headers: Record<string, string> }> {
+    const { accessToken } = await credentialStorage.getTokens();
+    const headers: Record<string, string> = {};
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    const qs = new URLSearchParams();
+    if (params.role) qs.set('role', params.role);
+    if (params.branchId) qs.set('branchId', params.branchId);
+    if (params.classBatchId) qs.set('classBatchId', params.classBatchId);
+    if (params.status) qs.set('status', params.status);
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    return {
+      url: `${getApiBaseUrl()}/owner/users/export.csv?${qs.toString()}`,
+      headers
+    };
   }
 };

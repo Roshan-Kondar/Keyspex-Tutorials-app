@@ -138,8 +138,8 @@ describe('Mobile Core — Theme, Formatting, URL Resolution & Session State', ()
     expect(isPortalRoleSupported('TEACHER')).toBe(false);
 
     expect(getPortalHomeRoute('OWNER')).toBe('/(owner)/(tabs)');
-    expect(getPortalHomeRoute('STUDENT')).toBe('/(student)/(tabs)');
-    expect(getPortalHomeRoute('PARENT')).toBe('/(parent)/(tabs)');
+    expect(getPortalHomeRoute('STUDENT')).toBe('/(portal)/(tabs)');
+    expect(getPortalHomeRoute('PARENT')).toBe('/(portal)/(tabs)');
 
     const store = useAuthStore.getState();
     store.clearSession();

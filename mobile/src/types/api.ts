@@ -874,3 +874,178 @@ export interface ParentNotificationItem {
 export interface ParentNotificationsResponse extends PaginatedResponse<ParentNotificationItem> {
   unreadCount: number;
 }
+
+// --- Unified Encapsulated Portal Types (Student + Parent) ---
+
+export interface PortalCapabilities {
+  canPayFees: boolean;
+  hasChildSwitcher: boolean;
+}
+
+export interface PortalContextData {
+  role: 'STUDENT' | 'PARENT';
+  capabilities: PortalCapabilities;
+  unreadNotificationsCount: number;
+  children: ParentChildSummary[];
+}
+
+export interface PortalProfileData {
+  role: 'STUDENT' | 'PARENT';
+  capabilities: PortalCapabilities;
+  parent: ParentProfileData['parent'] | null;
+  institute: StudentProfileData['institute'];
+  student: StudentProfileData['student'] | null;
+  branch: StudentProfileData['branch'] | null;
+  classBatch: StudentProfileData['classBatch'];
+  children: ParentChildSummary[];
+}
+
+export interface PortalHomeData {
+  student: StudentProfileData['student'];
+  relationship?: string;
+  institute: StudentProfileData['institute'];
+  branch: StudentProfileData['branch'];
+  classBatch: StudentProfileData['classBatch'];
+  todayDateKey: string;
+  todayDayOfWeek: DayOfWeek;
+  todayAttendance: ParentChildHomeData['todayAttendance'];
+  attendanceSummary: ParentAttendanceSummary & { month: string };
+  todayTimetable: StudentTimetableItem[];
+  upcomingExam: ParentChildHomeData['upcomingExam'];
+  feeSummary: StudentFeeSummary | null;
+  marksSummary: {
+    averagePercent: number;
+    totalTests: number;
+  };
+  recentMarks: StudentMarkItem[];
+  recentReviews: ParentReviewItem[];
+  recentMaterials: StudentMaterialItem[];
+  totalMaterialsCount: number;
+  unreadNotificationsCount: number;
+}
+
+export interface PortalCalendarResponse {
+  month: string;
+  summary: ParentAttendanceSummary & {
+    examsCount: number;
+    classworkCount: number;
+    homeworkCount: number;
+    scheduledDaysCount: number;
+  };
+  attendanceRecords: ParentAttendanceRecordItem[];
+  exams: StudentCalendarExam[];
+  tasks: StudentCalendarTask[];
+  timetableByDay: Record<DayOfWeek, StudentTimetableItem[]>;
+  selectedDateDetail?: {
+    dateKey: string;
+    attendance: ParentAttendanceRecordItem | null;
+    exams: StudentCalendarExam[];
+    tasks: StudentCalendarTask[];
+  };
+}
+
+export type PortalNotificationType =
+  | 'FEE_DUE'
+  | 'FEE_OVERDUE'
+  | 'ATTENDANCE_ABSENT'
+  | 'MARKS_PUBLISHED'
+  | 'FEEDBACK_ADDED'
+  | 'NOTE_ADDED'
+  | 'TIMETABLE_UPDATED';
+
+export interface PortalNotificationItem {
+  id: string;
+  studentId?: string;
+  studentName?: string;
+  studentCode?: string;
+  type: PortalNotificationType;
+  title: string;
+  body: string;
+  referenceType?:
+    | 'STUDENT_FEE'
+    | 'ATTENDANCE'
+    | 'ASSESSMENT'
+    | 'FEEDBACK'
+    | 'STUDY_MATERIAL'
+    | 'TIMETABLE';
+  referenceId?: string;
+  upiLink?: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface PortalNotificationsResponse extends PaginatedResponse<PortalNotificationItem> {
+  unreadCount: number;
+}
+
+// --- Owner User Management & Credential Vault Types ---
+
+export type ManagedUserRole = 'STUDENT' | 'TEACHER' | 'PARENT';
+export type ManagedCredentialStatus = 'ACTIVE' | 'TEMP_PASSWORD' | 'NOT_SET' | 'INACTIVE';
+
+export interface ManagedUserItem {
+  id: string;
+  role: ManagedUserRole;
+  userId: string | null;
+  studentId?: string;
+  teacherId?: string;
+  name: string;
+  loginId: string | null;
+  email?: string;
+  phone?: string;
+  password: string | null;
+  hasStoredPassword: boolean;
+  passwordResetRequired: boolean;
+  accountStatus: AccountStatus | null;
+  enrollmentStatus?: EnrollmentStatus;
+  credentialStatus: ManagedCredentialStatus;
+  mustChangePassword: boolean;
+  canProvision: boolean;
+  lastLoginAt: string | null;
+  branches: { id: string; name: string; code: string }[];
+  classBatches: { id: string; name: string }[];
+  linkedStudents?: {
+    id: string;
+    fullName: string;
+    studentCode: string;
+    branchName?: string;
+    classBatchName?: string | null;
+  }[];
+  metaText: string;
+}
+
+export interface ManagedUsersResponse extends PaginatedResponse<ManagedUserItem> {
+  summary: {
+    total: number;
+    byRole: {
+      ALL: number;
+      STUDENT: number;
+      TEACHER: number;
+      PARENT: number;
+    };
+    byStatus: {
+      ALL: number;
+      ACTIVE: number;
+      TEMP_PASSWORD: number;
+      NOT_SET: number;
+      INACTIVE: number;
+    };
+  };
+}
+
+export interface ManagedUserResetResult {
+  userId: string;
+  studentId?: string;
+  parentUserId?: string;
+  teacherId?: string;
+  isReset: boolean;
+  temporaryCredentialNotice: {
+    loginId: string;
+    email?: string;
+    temporaryPassword: string;
+    mustChangePassword: boolean;
+    deliveryChannel?: 'NONE' | 'SMS' | 'WHATSAPP';
+    deliveryStatus?: string;
+  };
+}

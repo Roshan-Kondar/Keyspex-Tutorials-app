@@ -20,6 +20,7 @@ const envSchema = z.object({
     .min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
   JWT_ACCESS_EXPIRES_IN: z.string().min(1).default('15m'),
   JWT_REFRESH_EXPIRES_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  CREDENTIAL_VAULT_SECRET: z.string().default(''),
   CORS_ALLOWED_ORIGINS: z
     .string()
     .default('http://localhost:8081,http://localhost:19006,http://localhost:3000'),

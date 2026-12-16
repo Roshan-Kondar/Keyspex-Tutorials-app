@@ -7,6 +7,8 @@ import type {
   EnrollmentStatus,
   FeeMode,
   FeeSourceType,
+  ManagedCredentialStatus,
+  ManagedUserRole,
   PaymentMethod
 } from '@/types/api';
 import { createIdempotencyKey, getDateRangeFromPreset } from '@/utils/format';
@@ -25,7 +27,8 @@ export const queryKeys = {
   timetable: (branchId: string, dayOfWeek?: DayOfWeek) => ['timetable', branchId, dayOfWeek ?? 'ALL'] as const,
   feePlans: (branchId: string) => ['feePlans', branchId] as const,
   fees: (params: Record<string, unknown>) => ['fees', params] as const,
-  analytics: (branchId: string, preset: string) => ['analytics', branchId, preset] as const
+  analytics: (branchId: string, preset: string) => ['analytics', branchId, preset] as const,
+  managedUsers: (params: Record<string, unknown>) => ['owner', 'users', params] as const
 };
 
 export function useOwnerProfile() {
@@ -157,6 +160,32 @@ export function useAnalyticsOverview() {
   });
 }
 
+export function useManagedUsers(params: {
+  role?: ManagedUserRole | 'ALL';
+  classBatchId?: string;
+  status?: ManagedCredentialStatus | 'ALL';
+  search?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const branchId = useAuthStore((s) => s.selectedBranchId);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const queryParams = {
+    branchId,
+    role: params.role ?? 'ALL',
+    classBatchId: params.classBatchId ?? 'ALL',
+    status: params.status ?? 'ALL',
+    search: params.search?.trim() || undefined,
+    page: params.page ?? 1,
+    limit: params.limit ?? 100
+  };
+  return useQuery({
+    queryKey: queryKeys.managedUsers(queryParams),
+    queryFn: () => ownerApi.listManagedUsers(queryParams),
+    enabled: isAuthenticated
+  });
+}
+
 export function useOwnerMutations() {
   const qc = useQueryClient();
 
@@ -278,7 +307,10 @@ export function useOwnerMutations() {
       sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
     }) => ownerApi.issueStudentCredentials(studentId, sendVia),
     onSuccess: (_data, vars) =>
-      qc.invalidateQueries({ queryKey: queryKeys.student(vars.studentId) })
+      Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.student(vars.studentId) }),
+        qc.invalidateQueries({ queryKey: ['owner', 'users'] })
+      ])
   });
 
   const issueParentCredentials = useMutation({
@@ -289,7 +321,40 @@ export function useOwnerMutations() {
       studentId: string;
       sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
     }) => ownerApi.issueParentCredentials(studentId, sendVia),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['students'] })
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['students'] }),
+        qc.invalidateQueries({ queryKey: ['owner', 'users'] })
+      ])
+  });
+
+  const issueOrResetUserCredentials = useMutation({
+    mutationFn: (body: {
+      role: ManagedUserRole;
+      userId?: string;
+      studentId?: string;
+      teacherId?: string;
+      sendVia?: 'NONE' | 'SMS' | 'WHATSAPP';
+      customPassword?: string;
+    }) => ownerApi.issueOrResetManagedUserCredentials(body),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['owner', 'users'] }),
+        qc.invalidateQueries({ queryKey: ['students'] }),
+        qc.invalidateQueries({ queryKey: ['teachers'] })
+      ])
+  });
+
+  const updateUserStatus = useMutation({
+    mutationFn: ({ userId, status }: { userId: string; status: 'ACTIVE' | 'INACTIVE' }) =>
+      ownerApi.updateManagedUserStatus(userId, status),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['owner', 'users'] }),
+        qc.invalidateQueries({ queryKey: ['teachers'] }),
+        qc.invalidateQueries({ queryKey: ['students'] }),
+        qc.invalidateQueries({ queryKey: ['dashboard'] })
+      ])
   });
 
   return {
@@ -306,6 +371,8 @@ export function useOwnerMutations() {
     recordPayment,
     reversePayment,
     issueStudentCredentials,
-    issueParentCredentials
+    issueParentCredentials,
+    issueOrResetUserCredentials,
+    updateUserStatus
   };
 }

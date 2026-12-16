@@ -12,13 +12,17 @@ import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { feeRouter, studentFeeNestedRouter } from './modules/fees/fee.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { notificationRouter } from './modules/notifications/notification.routes.js';
-import { parentPortalRouter } from './modules/parent-portal/parent-portal.routes.js';
 import { paymentRouter } from './modules/payments/payment.routes.js';
-import { studentPortalRouter } from './modules/student-portal/student-portal.routes.js';
+import {
+  parentPortalRouter,
+  portalRouter,
+  studentPortalRouter
+} from './modules/portal/portal.routes.js';
 import { studentRouter } from './modules/students/student.routes.js';
 import { subjectRouter } from './modules/subjects/subject.routes.js';
 import { teacherRouter } from './modules/teachers/teacher.routes.js';
 import { timetableRouter } from './modules/timetable/timetable.routes.js';
+import { userManagementRouter } from './modules/users/user-management.routes.js';
 
 function isLocalDevOrigin(origin: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/i.test(
@@ -58,11 +62,13 @@ export function createApp() {
   app.use('/api/v1/health', healthRouter);
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/admin', adminRouter);
+  app.use('/api/v1/owner/users', userManagementRouter);
   app.use('/api/v1/owner', ownerRouter);
   app.use('/api/v1/branches', branchRouter);
   app.use('/api/v1/dashboard', dashboardRouter);
   app.use('/api/v1/students', studentFeeNestedRouter);
   app.use('/api/v1/students', studentRouter);
+  app.use('/api/v1/portal', portalRouter);
   app.use('/api/v1/student', studentPortalRouter);
   app.use('/api/v1/parent', parentPortalRouter);
   app.use('/api/v1/subjects', subjectRouter);

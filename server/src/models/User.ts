@@ -8,6 +8,7 @@ export interface IUser {
   loginId?: string;
   phone?: string;
   passwordHash: string;
+  encryptedPassword?: string;
   role: Role;
   instituteId: Types.ObjectId | null;
   status: AccountStatus;
@@ -24,6 +25,7 @@ const userSchema = new Schema<IUser>(
     loginId: { type: String, trim: true, uppercase: true, maxlength: 60 },
     phone: { type: String, trim: true, maxlength: 20 },
     passwordHash: { type: String, required: true, select: false },
+    encryptedPassword: { type: String, select: false },
     role: { type: String, enum: ROLES, required: true },
     instituteId: { type: Schema.Types.ObjectId, ref: 'Institute', default: null, index: true },
     status: { type: String, enum: ACCOUNT_STATUSES, default: 'ACTIVE', required: true },
@@ -35,6 +37,7 @@ const userSchema = new Schema<IUser>(
     toJSON: {
       transform: (_doc, ret: Record<string, unknown>) => {
         delete ret.passwordHash;
+        delete ret.encryptedPassword;
         delete ret.__v;
         return ret;
       }

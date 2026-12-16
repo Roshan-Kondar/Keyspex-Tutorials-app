@@ -10,6 +10,7 @@ import { StudentModel } from '../models/Student.js';
 import { UserModel } from '../models/User.js';
 import { provisionOwnerAccount } from '../modules/auth/auth.service.js';
 import { createStudent } from '../modules/students/student.service.js';
+import { encryptCredentialSecret } from '../utils/credentialVault.js';
 
 /**
  * Development-only launcher using an in-memory MongoDB replica set so the
@@ -65,6 +66,7 @@ async function seedDefaultPortalAccounts(params: {
       loginId: defaultStudent.studentCode,
       phone: defaultStudent.phone,
       passwordHash: studentPassHash,
+      encryptedPassword: encryptCredentialSecret(params.studentPassword),
       role: 'STUDENT',
       instituteId: params.instituteId,
       status: 'ACTIVE',
@@ -75,6 +77,7 @@ async function seedDefaultPortalAccounts(params: {
       loginId: 'KSPX-P-0001',
       phone: defaultStudent.guardianPhone,
       passwordHash: parentPassHash,
+      encryptedPassword: encryptCredentialSecret(params.parentPassword),
       role: 'PARENT',
       instituteId: params.instituteId,
       status: 'ACTIVE',

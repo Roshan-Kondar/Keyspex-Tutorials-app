@@ -1,10 +1,7 @@
 import { create } from 'zustand';
 import type { AuthUser, ParentChildSummary, Role } from '@/types/api';
 
-export type PortalHomeRoute =
-  | '/(owner)/(tabs)'
-  | '/(student)/(tabs)'
-  | '/(parent)/(tabs)';
+export type PortalHomeRoute = '/(owner)/(tabs)' | '/(portal)/(tabs)';
 
 export function isPortalRoleSupported(role: Role): boolean {
   return role === 'OWNER' || role === 'STUDENT' || role === 'PARENT';
@@ -12,8 +9,7 @@ export function isPortalRoleSupported(role: Role): boolean {
 
 export function getPortalHomeRoute(role: Role): PortalHomeRoute {
   if (role === 'OWNER') return '/(owner)/(tabs)';
-  if (role === 'PARENT') return '/(parent)/(tabs)';
-  return '/(student)/(tabs)';
+  return '/(portal)/(tabs)';
 }
 
 export function resolveActiveChild(
